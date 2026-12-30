@@ -16,9 +16,14 @@ import (
 	"github.com/prunesh/prunesh/plugins/gain"
 )
 
-// Run executes name with args, filters stdout, records gain, and returns the child exit code.
+// Run attempts the target command once, with the final arguments. Output and
+// gain are derived exclusively from that execution; no retry or baseline run.
 func Run(name string, args []string) int {
-	mod := resolveModule(name)
+	mod, err := resolveModule(name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: resolve module %q: %v\n", name, err)
+		return 1
+	}
 	if mod == nil {
 		fmt.Fprintf(os.Stderr, "prunesh: unknown command %q\n", name)
 		return 1
@@ -34,21 +39,14 @@ func Run(name string, args []string) int {
 
 	start := time.Now()
 
-	var rawOut, execOut, execErr string
-	var execCode int
-	var execFail error
-
-	if didRewrite {
-		rawOut, _, _, _ = runCmd(name, args, env)
-		execOut, execErr, execCode, execFail = runCmd(name, execArgs, env)
-	} else {
-		execOut, execErr, execCode, execFail = runCmd(name, execArgs, env)
-		rawOut = execOut
+	rawOut, execErr, execCode, execFail := runCmd(name, execArgs, env)
+	elapsed := time.Since(start)
+	if execFail != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: %v\n", execFail)
+		return 1
 	}
 
-	elapsed := time.Since(start)
-
-	stripped := text.StripANSI(execOut)
+	stripped := text.StripANSI(rawOut)
 	filtered := mod.FilterOutput(execArgs, stripped, execCode)
 	shown := registry.NeverWorse(rawOut, filtered)
 
@@ -65,24 +63,23 @@ func Run(name string, args []string) int {
 	}
 	recordGain(label, rawOut, shown, elapsed)
 
-	if execFail != nil {
-		fmt.Fprintf(os.Stderr, "prunesh: %v\n", execFail)
-		return 1
-	}
 	return execCode
 }
 
-func resolveModule(name string) registry.Module {
+func resolveModule(name string) (registry.Module, error) {
 	db, err := pluginregistry.Open()
 	if err != nil {
-		return registry.Get(name)
+		return nil, err
 	}
 	defer db.Close()
 	rec, err := db.Active(name)
-	if err != nil || rec == nil {
-		return registry.Get(name)
+	if err != nil {
+		return nil, err
 	}
-	return pluginsubprocess.NewModule(name, rec.BinaryPath)
+	if rec == nil {
+		return registry.Get(name), nil
+	}
+	return pluginsubprocess.NewModule(name, rec.BinaryPath), nil
 }
 
 func extraEnv(mod registry.Module, args []string) []string {

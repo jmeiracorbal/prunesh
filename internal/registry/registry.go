@@ -13,12 +13,14 @@ type Module interface {
 	// Name returns the command name this module handles (e.g. "find", "ls").
 	Name() string
 
-	// Rewrite optionally rewrites the raw command before execution.
-	// Returns (rewritten, true) if rewritten, ("", false) if no change needed.
+	// Rewrite computes the final arguments without executing the command.
+	// Returns (rewritten, true) if rewritten, (nil, false) if no change needed.
+	// The proxy attempts the command at most once using the final arguments.
 	Rewrite(args []string) ([]string, bool)
 
 	// FilterOutput applies heuristic pruning to command output before it reaches the agent.
-	// args are the words after the module name (e.g. ["status", "-sb"] for git).
+	// args are the effective arguments of the completed command (e.g. ["status", "-sb"] for git).
+	// Filtering must use only the supplied output and must never execute the command.
 	// exitCode is the child exit status; pass -1 when unknown (PostToolUse).
 	FilterOutput(args []string, output string, exitCode int) string
 
@@ -69,7 +71,8 @@ func EstimateTokens(s string) int {
 	return n
 }
 
-// NeverWorse returns filtered, or raw when filtered would use more estimated tokens.
+// NeverWorse selects between two representations of the same captured output.
+// It never requires another command execution.
 func NeverWorse(raw, filtered string) string {
 	if EstimateTokens(filtered) > EstimateTokens(raw) {
 		return raw
