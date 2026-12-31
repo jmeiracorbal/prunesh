@@ -168,7 +168,11 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool) {
 	if base == "prunesh" {
 		return nil, false
 	}
-	if registry.Get(base) == nil && !pluginregistry.HasActive(base) {
+	if mod := registry.Get(base); mod != nil {
+		if !registry.Captures(mod, words[i+1:]) {
+			return nil, false
+		}
+	} else if !pluginregistry.HasActive(base) {
 		return nil, false
 	}
 

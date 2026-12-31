@@ -29,21 +29,27 @@ func Run(name string, args []string) int {
 		return 1
 	}
 
+	capture := registry.Captures(mod, args)
 	execArgs := args
-	rewritten, didRewrite := mod.Rewrite(args)
-	if didRewrite {
-		execArgs = rewritten
+	var env []string
+	if capture {
+		if rewritten, changed := mod.Rewrite(args); changed {
+			execArgs = rewritten
+		}
+		env = extraEnv(mod, execArgs)
 	}
-
-	env := extraEnv(mod, execArgs)
 
 	start := time.Now()
 
-	rawOut, execErr, execCode, execFail := runCmd(name, execArgs, env)
+	rawOut, execErr, execCode, execFail := runCmd(name, execArgs, env, capture)
 	elapsed := time.Since(start)
 	if execFail != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: %v\n", execFail)
 		return 1
+	}
+
+	if !capture {
+		return execCode
 	}
 
 	stripped := text.StripANSI(rawOut)
@@ -90,15 +96,18 @@ func extraEnv(mod registry.Module, args []string) []string {
 	return inj.ExtraEnv(args)
 }
 
-func runCmd(name string, args []string, env []string) (stdout, stderr string, code int, err error) {
+func runCmd(name string, args []string, env []string, capture bool) (stdout, stderr string, code int, err error) {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = os.Stdin
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
+	if capture {
+		cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+	} else {
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	}
 	err = cmd.Run()
 	code = 0
 	if err != nil {

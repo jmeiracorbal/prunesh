@@ -1,0 +1,10 @@
+#!/bin/sh
+printf '%s\n' "$*" >> "$PRUNESH_TEST_INVOCATIONS"
+case "$1" in
+  install)
+    printf '%s\n' 'Collecting requests' 'Downloading requests.whl' 'Successfully installed requests'
+    ;;
+  list)
+    printf '%s\n' '[{"name": "requests"}]'
+    ;;
+esac

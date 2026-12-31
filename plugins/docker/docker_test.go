@@ -40,8 +40,9 @@ func TestFilterLogsCap(t *testing.T) {
 	for i := 0; i < 150; i++ {
 		sb.WriteString("log line\n")
 	}
-	out := filterLogs(sb.String())
-	if !strings.Contains(out, "lines truncated") {
+	m := &Module{}
+	out := m.FilterOutput([]string{"logs", "web"}, sb.String(), 0)
+	if !strings.Contains(out, "earlier lines omitted") {
 		t.Fatalf("got %q", out)
 	}
 	if strings.Count(out, "log line") > 101 {
