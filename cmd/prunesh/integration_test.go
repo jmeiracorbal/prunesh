@@ -67,7 +67,7 @@ func initRepo(t *testing.T, dir string) {
 			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
-	git("init", "-q")
+	git("init", "-q", "-b", "main")
 	git("config", "user.email", "test@test")
 	git("config", "user.name", "test")
 	for _, name := range []string{"main.go", "util.go", "config.go"} {
@@ -128,16 +128,25 @@ func TestIntegrationGitStatus(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, output:\n%s", code, out)
 	}
-	// la salida compacta del filtro debe contener el marcador de rama y "Untracked"
-	if !strings.Contains(out, "* ") {
-		t.Fatalf("expected branch line in compact output, got:\n%s", out)
+	// The actual porcelain output is shorter for one untracked file.
+	if want := "## main\n?? draft.go\n"; out != want {
+		t.Fatalf("status = %q, want %q", out, want)
 	}
-	if !strings.Contains(out, "Untracked") {
-		t.Fatalf("expected Untracked group in compact output, got:\n%s", out)
+
+	// Larger output must still exercise the grouping and truncation filter.
+	for i := 0; i < 20; i++ {
+		name := filepath.Join(repo, fmt.Sprintf("generated_%02d.go", i))
+		if err := os.WriteFile(name, []byte("package main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// no debe aparecer la cabecera larga del formato por defecto
-	if strings.Contains(out, "On branch") {
-		t.Fatalf("verbose git status must not appear in filtered output, got:\n%s", out)
+	out, code = run(t, bin, repo, "git", "status")
+	if code != 0 {
+		t.Fatalf("exit %d, output:\n%s", code, out)
+	}
+	if !strings.HasPrefix(out, "* main\n") || !strings.Contains(out, "Untracked (21):") ||
+		!strings.Contains(out, "... +11 more") || strings.Contains(out, "generated_19.go") {
+		t.Fatalf("expected grouped and truncated status, got:\n%s", out)
 	}
 }
 
@@ -154,8 +163,9 @@ func TestIntegrationGitStatusClean(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, output:\n%s", code, out)
 	}
-	if !strings.Contains(out, "clean") {
-		t.Fatalf("expected 'clean' in output for clean repo, got:\n%s", out)
+	// A branch header without entries is the complete clean porcelain status.
+	if want := "## main\n"; out != want {
+		t.Fatalf("clean status = %q, want %q", out, want)
 	}
 }
 

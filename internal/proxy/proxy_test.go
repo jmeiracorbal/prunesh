@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/prunesh/prunesh/internal/proxy"
+	"github.com/prunesh/prunesh/internal/registry"
 	"github.com/prunesh/prunesh/plugins/gain"
 
 	_ "github.com/prunesh/prunesh/plugins/git"
@@ -72,11 +73,10 @@ func TestRunGitStatus(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	out := buf.String()
-	if !strings.Contains(out, "* ") {
-		t.Fatalf("expected branch line, got %q", out)
-	}
-	if !strings.Contains(out, "Untracked") {
-		t.Fatalf("expected untracked group, got %q", out)
+	// For a single untracked file the native porcelain representation is
+	// shorter than the grouped representation and must win NeverWorse.
+	if !strings.HasPrefix(out, "## ") || !strings.Contains(out, "?? b.go") {
+		t.Fatalf("expected captured porcelain status, got %q", out)
 	}
 
 	tr, err := gain.Open()
@@ -153,4 +153,107 @@ func captureStdout(t *testing.T, fn func() int) string {
 		t.Fatalf("exit %d, out %q", code, buf.String())
 	}
 	return buf.String()
+}
+
+func TestRunExecutesTargetOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		wantArgs string
+		exitCode int
+		wantCompact bool
+	}{
+		{name: "rewritten", args: []string{"push", "origin"}, wantArgs: "push -q origin\n", wantCompact: true},
+		{name: "unchanged", args: []string{"push", "--verbose", "origin"}, wantArgs: "push --verbose origin\n", wantCompact: true},
+		{name: "failure", args: []string{"push", "origin"}, wantArgs: "push -q origin\n", exitCode: 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			dir := t.TempDir()
+			invocations := filepath.Join(dir, "invocations")
+			raw := strings.Repeat("actual execution output ", 12) + "\n"
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("PRUNESH_TEST_INVOCATIONS", invocations)
+			t.Setenv("PRUNESH_TEST_OUTPUT", raw)
+			t.Setenv("PRUNESH_TEST_EXIT", fmt.Sprint(tc.exitCode))
+			script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PRUNESH_TEST_INVOCATIONS\"\nprintf '%s' \"$PRUNESH_TEST_OUTPUT\"\nprintf '%s\\n' 'child diagnostic' >&2\nexit \"$PRUNESH_TEST_EXIT\"\n"
+			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stdout := filepath.Join(dir, "stdout")
+			stderr := filepath.Join(dir, "stderr")
+			outFile, err := os.Create(stdout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer outFile.Close()
+			errFile, err := os.Create(stderr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer errFile.Close()
+			oldOut, oldErr := os.Stdout, os.Stderr
+			os.Stdout, os.Stderr = outFile, errFile
+			code := proxy.Run("git", tc.args)
+			os.Stdout, os.Stderr = oldOut, oldErr
+			if code != tc.exitCode {
+				t.Fatalf("exit = %d, want %d", code, tc.exitCode)
+			}
+			read := func(path string) string {
+				t.Helper()
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			if got := read(invocations); got != tc.wantArgs {
+				t.Fatalf("executions: %q, want exactly %q", got, tc.wantArgs)
+			}
+			wantOut := raw
+			if tc.wantCompact {
+				wantOut = "ok\n"
+			}
+			if got := read(stdout); got != wantOut {
+				t.Fatalf("stdout: %q, want %q", got, wantOut)
+			}
+			if got := read(stderr); got != "child diagnostic\n" {
+				t.Fatalf("stderr: %q", got)
+			}
+			tr, err := gain.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tr.Close()
+			s, err := tr.GetSummary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.TotalCommands != 1 || s.TokensIn != registry.EstimateTokens(raw) || s.TokensOut != registry.EstimateTokens(wantOut) {
+				t.Fatalf("gain must describe one actual execution: %+v", s)
+			}
+		})
+	}
+}
+
+func TestRunRegistryFailureDoesNotExecuteBuiltin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// A directory at the database path makes opening the registry fail.
+	if err := os.MkdirAll(filepath.Join(home, ".prunesh", "plugins.db"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "executed")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PRUNESH_TEST_MARKER", marker)
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\nprintf executed > \"$PRUNESH_TEST_MARKER\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := proxy.Run("git", []string{"push"}); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("command executed despite registry failure: %v", err)
+	}
 }

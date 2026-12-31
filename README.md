@@ -299,7 +299,8 @@ The `registry` package is the only shared dependency between modules. Modules ne
 - **Deterministic** — same input always produces the same output; no model calls, no caching
 - **Opt-in by project** — global hooks are inert without `.prunesh`
 - **Heuristic, not semantic** — truncation and grouping rules, not intelligent compression
-- **Measurable** — `prunesh gain` shows exactly what was saved and why
+- **Single execution** — each proxied command is attempted once with the final arguments; no baseline execution or retry.
+- **Measurable** — `prunesh gain` estimates stdout token savings from the actual execution before and after filtering. Savings from argument rewriting itself are not measured.
 
 ## Known issues
 
