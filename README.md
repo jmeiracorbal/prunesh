@@ -143,7 +143,7 @@ Writes a `.prunesh` marker at the git root. Hooks silently skip any project with
 
 ## Built-in modules
 
-All built-in modules ship with the binary.
+All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and package filters do not require a separate installation. Explicit structured output and recognized interactive or streaming invocations are left unchanged by these modules.
 
 | Module | Command | What it does |
 |---|---|---|
@@ -154,11 +154,14 @@ All built-in modules ship with the binary.
 | `cat` / `head` / `tail` | same | Reuses `read.FilterContent` on single-file output |
 | `tree` | `tree` | Entry count + capped listing |
 | `cargo` | `cargo` | Strips dependency resolution and progress bars from test/build/clippy/check |
-| `docker` | `docker` | Filters read-only subcommands (ps, images, inspect); strips layer noise |
+| `docker` | `docker` | Compact ps, images, finite logs, inspect JSON and pull progress |
+| `kubectl` | `kubectl` | Compact get and describe alignment; bound finite logs |
+| `gh` | `gh` | Compact PR checks and lists for pull requests, issues, runs, releases and workflows |
+| `pip` | `pip`, `pip3` | Reduce install, download and wheel progress; cap human-readable package lists |
 | `go` | `go` | Strips verbose output from test/build/vet; passes JSON test output through |
-| `npm` / `pnpm` / `npx` | `npm`, `pnpm`, `npx` | Summarizes test runner output; passes through non-test subcommands unchanged |
+| `npm` / `pnpm` / `npx` | `npm`, `pnpm`, `npx` | Compact npm package operations, audit, lists and test output; pnpm/npx test summaries |
 | `pytest` | `pytest` | Strips PASSED lines; preserves failures and summary |
-| `python` / `python3` | `python`, `python3` | Delegates `-m pytest` invocations to the pytest filter |
+| `python` / `python3` | `python`, `python3` | Shares filters for `-m pytest` and `-m pip` |
 | `gain` | — | SQLite analytics: recorded on each proxy run |
 
 ## Plugins

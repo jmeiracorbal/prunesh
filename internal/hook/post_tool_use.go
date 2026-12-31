@@ -177,7 +177,7 @@ func filterBashOutput(command, output string) (string, bool) {
 	}
 
 	mod := registry.Get(base)
-	if mod == nil {
+	if mod == nil || !registry.Captures(mod, fields[1:]) {
 		return output, false
 	}
 

@@ -2,6 +2,7 @@
 package pytest
 
 import (
+	"github.com/prunesh/prunesh/internal/pytestfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -18,7 +19,7 @@ func (m *Module) Rewrite(args []string) ([]string, bool) {
 }
 
 func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	return Filter(output, exitCode)
+	return pytestfilter.Filter(output, exitCode)
 }
 
 func (m *Module) TokensBefore(output string) int {

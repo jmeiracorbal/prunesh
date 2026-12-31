@@ -10,6 +10,9 @@ import (
 	_ "github.com/prunesh/prunesh/plugins/grep"
 	_ "github.com/prunesh/prunesh/plugins/ls"
 	_ "github.com/prunesh/prunesh/plugins/docker"
+	_ "github.com/prunesh/prunesh/plugins/gh"
+	_ "github.com/prunesh/prunesh/plugins/kubectl"
+	_ "github.com/prunesh/prunesh/plugins/pip"
 	_ "github.com/prunesh/prunesh/plugins/npmtest"
 	_ "github.com/prunesh/prunesh/plugins/pytest"
 	_ "github.com/prunesh/prunesh/plugins/python"
@@ -154,5 +157,43 @@ func TestRewriteRegisteredModules(t *testing.T) {
 		if !ok || got != tc.want {
 			t.Errorf("%q: got %q ok=%v want %q", tc.in, got, ok, tc.want)
 		}
+	}
+}
+
+func TestBuiltinCapturePolicy(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want bool
+	}{
+		{"docker pull nginx", true},
+		{"docker logs --follow web", false},
+		{"docker exec -it web sh", false},
+		{"docker ps --format json", false},
+		{"kubectl -n default get pods", true},
+		{"kubectl get pods -ojson", false},
+		{"kubectl logs -f web", false},
+		{"kubectl exec -it web -- sh", false},
+		{"gh -R owner/repo pr list", true},
+		{"gh pr checks --watch", false},
+		{"gh pr list --json number", false},
+		{"gh run view --log-failed", false},
+		{"pip install requests", true},
+		{"pip uninstall requests", false},
+		{"pip list --format=json", false},
+		{"python -m pip install requests", true},
+		{"python app.py -m pip", false},
+		{"npm ci", true},
+		{"npm audit --json", false},
+		{"npm test -- --watch", false},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			got, ok := Rewrite(tc.command, "prunesh")
+			if ok != tc.want {
+				t.Fatalf("rewrite = %q, %v; want %v", got, ok, tc.want)
+			}
+			if ok && got != "prunesh "+tc.command {
+				t.Fatalf("rewrite changed original arguments: %q", got)
+			}
+		})
 	}
 }

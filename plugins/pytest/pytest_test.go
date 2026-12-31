@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prunesh/prunesh/internal/pytestfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -17,7 +18,7 @@ func TestFilterSuccessKeepsSummary(t *testing.T) {
 	}
 	sb.WriteString("============================== 42 passed in 1.23s ==============================\n")
 
-	out := Filter(sb.String(), 0)
+	out := pytestfilter.Filter(sb.String(), 0)
 	if !strings.Contains(out, "42 passed in 1.23s") {
 		t.Fatalf("got %q", out)
 	}
@@ -47,7 +48,7 @@ tests/test_fail.py:2: AssertionError
 FAILED tests/test_fail.py::test_broken - AssertionError: assert False
 ========================= 1 failed, 1 passed in 0.05s =========================
 `
-	out := Filter(raw, 1)
+	out := pytestfilter.Filter(raw, 1)
 	if !strings.Contains(out, "AssertionError") {
 		t.Fatalf("expected traceback, got %q", out)
 	}

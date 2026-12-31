@@ -1,4 +1,5 @@
-package pytest
+// Package pytestfilter implements shared pytest output filtering.
+package pytestfilter
 
 import (
 	"strings"

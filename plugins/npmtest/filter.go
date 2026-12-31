@@ -35,7 +35,7 @@ func filterSuccess(lines []string, summary []string) string {
 	if len(summary) > 0 {
 		return strings.Join(summary, "\n") + "\n"
 	}
-	return "ok\n"
+	return ""
 }
 
 func filterFailure(lines []string, summary []string) string {

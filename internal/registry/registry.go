@@ -31,6 +31,21 @@ type Module interface {
 	TokensAfter(filtered string) int
 }
 
+// CapturePolicy identifies invocations that can be buffered and filtered safely.
+// Returning false requires unchanged execution with inherited streams.
+// Policy inspection must not execute commands or change state.
+type CapturePolicy interface {
+	Captures(args []string) bool
+}
+
+// Captures reports whether the module accepts buffered execution.
+func Captures(m Module, args []string) bool {
+	if policy, ok := m.(CapturePolicy); ok {
+		return policy.Captures(args)
+	}
+	return true
+}
+
 // EnvInjector is implemented by modules that need extra environment variables
 // when the proxy executes the command.
 type EnvInjector interface {
