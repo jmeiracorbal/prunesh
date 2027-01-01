@@ -4,7 +4,7 @@ package pytestfilter
 import (
 	"strings"
 
-	"github.com/prunesh/prunesh/internal/registry"
+	"github.com/prunesh/prunesh/internal/commandargs"
 )
 
 const maxFailureDetail = 50
@@ -16,7 +16,7 @@ func Filter(output string, exitCode int) string {
 
 	if exitCode == 0 {
 		if summary != "" {
-			return registry.NeverWorse(output, summary+"\n")
+			return summary+"\n"
 		}
 		return output
 	}
@@ -25,7 +25,7 @@ func Filter(output string, exitCode int) string {
 	if filtered == "" {
 		return output
 	}
-	return registry.NeverWorse(output, filtered)
+	return filtered
 }
 
 func filterFailure(lines []string, summary string) string {
@@ -126,4 +126,9 @@ func isFailuresHeader(line string) bool {
 
 func isShortSummaryHeader(line string) bool {
 	return strings.Contains(strings.ToLower(line), "short test summary info")
+}
+
+// Captures is shared by pytest and python -m pytest.
+func Captures(args []string) bool {
+	return !commandargs.Has(args,"--pdb","--trace","--capture","-s","--collect-only","--co","--help","-h","--version","--fixtures","--fixtures-per-test","--setup-show","--setup-only","--junitxml","--junit-xml","--json-report","--tb","--show-capture","--full-trace","--verbose","-v","--quiet","-q","--color")
 }

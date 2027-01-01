@@ -24,6 +24,8 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
+	if pytestfilter.Captures(args) { plan.Mode=contract.Capture }
+	return plan,nil
 }
 

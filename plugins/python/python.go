@@ -3,7 +3,6 @@ package python
 
 import (
 	"context"
-	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/pipfilter"
 	"github.com/prunesh/prunesh/internal/pytestfilter"
 	"github.com/prunesh/prunesh/contract"
@@ -45,7 +44,7 @@ func (*Module) captures(args []string) bool {
 	case "pip":
 		return pipfilter.Captures(args[start:])
 	case "pytest":
-		return !commandargs.Has(args[start:], "--pdb", "--trace", "--capture=no", "-s")
+		return pytestfilter.Captures(args[start:])
 	}
 	return false
 }
@@ -84,5 +83,4 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 	}
 	return contract.FilterResult{Output: output}, nil
 }
-
 

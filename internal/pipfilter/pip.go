@@ -9,7 +9,7 @@ import (
 )
 
 func Captures(args []string) bool {
-	if len(args) == 0 || commandargs.Has(args, "--format", "--report", "--json", "--help", "-h", "--verbose", "-v") {
+	if len(args) == 0 || commandargs.Has(args, "--format", "--report", "--json", "--help", "-h", "--verbose", "-v", "--quiet", "-q", "--no-input", "--require-virtualenv") {
 		return false
 	}
 	switch args[0] {

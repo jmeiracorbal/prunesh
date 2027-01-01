@@ -2,6 +2,7 @@
 package cargo
 
 import (
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"context"
 	"fmt"
 	"strings"
@@ -30,21 +31,14 @@ func (m *Module) Name() string { return "cargo" }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
-	globals, sub, rest, ok := splitCargoArgs(args)
-	if !ok {
-		return plan, nil
-	}
-	if _, handled := handledSubs[sub]; !handled {
-		return plan, nil
-	}
-	if hasQuiet(globals, rest) || hasVerbose(globals, rest) {
-		return plan, nil
-	}
-	out := append(append([]string{}, globals...), sub, "-q")
-	out = append(out, rest...)
-	plan.Args = out
-	return plan, nil
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
+	globals,sub,rest,ok:=splitCargoArgs(args)
+	if !ok { return plan,nil }
+	if _,handled:=handledSubs[sub];!handled { return plan,nil }
+	if hasQuiet(globals,rest)||hasVerbose(globals,rest)||commandargs.Has(args,"--message-format","--color","--help","-h","--version","--","--nocapture","--show-output","--list","--release","--timings") { return plan,nil }
+	plan.Mode=contract.Capture
+	plan.Args=append(append(append([]string{},globals...),sub,"-q"),rest...)
+	return plan,nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {

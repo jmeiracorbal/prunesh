@@ -25,7 +25,7 @@ func subcommand(args []string) (string, []string) {
 
 func (*Module) captures(args []string) bool {
 	sub, rest := subcommand(args)
-	if commandargs.Has(rest, "-o", "--output", "--template", "--raw", "--help", "-h") {
+	if commandargs.Has(rest, "-o", "--output", "--template", "--raw", "--help", "-h", "--show-labels", "--sort-by", "--chunk-size", "--v", "-v") {
 		return false
 	}
 	switch sub {
@@ -34,7 +34,7 @@ func (*Module) captures(args []string) bool {
 	case "describe":
 		return true
 	case "logs":
-		return !commandargs.Has(rest, "--follow", "-f", "--tail", "--since", "--since-time", "--limit-bytes")
+		return !commandargs.Has(rest, "--follow", "-f", "--tail", "--since", "--since-time", "--limit-bytes", "--timestamps", "--prefix", "--previous", "-p", "--all-containers", "--all-pods")
 	}
 	return false
 }

@@ -68,7 +68,7 @@ FAILED tests/test_fail.py::test_broken - AssertionError: assert False
 func TestModuleRewritePassthrough(t *testing.T) {
 	m := &Module{}
 	plan, err := m.Prepare(context.Background(), contract.PrepareRequest{Args: []string{"-v"}})
-	if err != nil || len(plan.Args) != 1 || plan.Args[0] != "-v" || plan.Mode != contract.Capture {
-		t.Fatalf("pytest must retain original arguments: %+v, %v", plan, err)
+	if err != nil || len(plan.Args) != 1 || plan.Args[0] != "-v" || plan.Mode != contract.Inherit {
+		t.Fatalf("verbose pytest must retain native streams: %+v, %v", plan, err)
 	}
 }

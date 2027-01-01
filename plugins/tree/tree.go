@@ -2,6 +2,7 @@
 package tree
 
 import (
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"context"
 	"fmt"
 	"strings"
@@ -25,6 +26,7 @@ func (m *Module) Name() string { return "tree" }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
 	output := req.Output
+	if req.ExitCode != 0 { return contract.FilterResult{Output:output},nil }
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var entries []string
 	for _, l := range lines {
@@ -68,6 +70,9 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
+	if commandargs.Has(args,"-J","-X","-H","-o","--help","--version","--noreport","--fromfile","--fromtabfile","-a","-s","-h","-D","-p","-u","-g","--du","--dirsfirst","--sort") { return plan,nil }
+	plan.Mode=contract.Capture
+	return plan,nil
 }
 

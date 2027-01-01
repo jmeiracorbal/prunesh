@@ -3,8 +3,6 @@ package docker
 
 import (
 	"context"
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -32,14 +30,14 @@ func (m *Module) Name() string { return "docker" }
 // captures restricts buffering to finite, human-readable Docker commands.
 func (m *Module) captures(args []string) bool {
 	sub, rest := dockerCommand(args)
-	if commandargs.Has(rest, "--format", "--quiet", "-q", "--help") {
+	if commandargs.Has(rest, "--format", "--quiet", "-q", "--help", "--no-trunc", "--size", "-s", "--all", "-a", "--digests", "--filter", "--platform") {
 		return false
 	}
 	switch sub {
-	case "ps", "images", "inspect", "pull":
+	case "ps", "images", "pull":
 		return true
 	case "logs":
-		return !commandargs.Has(rest, "--follow", "-f", "--tail", "-n", "--since", "--until")
+		return !commandargs.Has(rest, "--follow", "-f", "--tail", "-n", "--since", "--until", "--timestamps", "-t", "--details")
 	}
 	return false
 }
@@ -59,12 +57,7 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 		return contract.FilterResult{Output: filterImages(output)}, nil
 	case "logs":
 		return contract.FilterResult{Output: outputfilter.Tail(output, maxLogLines)}, nil
-	case "inspect":
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, []byte(output)); err != nil {
-			return contract.FilterResult{Output: output}, nil
-		}
-		return contract.FilterResult{Output: compact.String() + "\n"}, nil
+
 	case "pull":
 		return contract.FilterResult{Output: filterPull(output)}, nil
 	}

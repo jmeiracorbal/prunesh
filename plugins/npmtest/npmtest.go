@@ -22,7 +22,7 @@ type npmModule struct{}
 func (m *npmModule) Name() string { return "npm" }
 
 func (*npmModule) captures(args []string) bool {
-	if len(args) == 0 || commandargs.Has(args, "--json", "--parseable", "-p", "--watch", "--watchAll", "--interactive", "--help") {
+	if len(args) == 0 || commandargs.Has(args, "--json", "--parseable", "-p", "--watch", "--watchAll", "--interactive", "--help", "--reporter", "--reporters", "--version", "--ui", "--runInBand", "--long", "-l", "--depth") {
 		return false
 	}
 	if IsPackageTest(args) {
@@ -79,7 +79,7 @@ type pnpmModule struct{}
 func (m *pnpmModule) Name() string { return "pnpm" }
 
 func (*pnpmModule) captures(args []string) bool {
-	return IsPackageTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
+	return IsPackageTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive", "--reporter", "--reporters", "--help", "--version", "--ui", "--runInBand")
 }
 
 func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
@@ -97,7 +97,7 @@ type npxModule struct{}
 func (m *npxModule) Name() string { return "npx" }
 
 func (*npxModule) captures(args []string) bool {
-	return IsNpxTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
+	return IsNpxTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive", "--reporter", "--reporters", "--help", "--version", "--ui", "--runInBand")
 }
 
 func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {

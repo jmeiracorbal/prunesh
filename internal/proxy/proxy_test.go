@@ -125,7 +125,7 @@ func TestRunLs(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(orig) })
 
 	out := captureStdout(t, func() int { return proxy.Run("ls", nil) })
-	if !strings.Contains(out, "files") {
+	if !strings.Contains(out, "41 entries") {
 		t.Fatalf("expected compact ls, got %q", out)
 	}
 	if strings.Count(out, "handler_") > 12 {
@@ -161,17 +161,17 @@ func TestRunExecutesTargetOnce(t *testing.T) {
 		args []string
 		wantArgs string
 		exitCode int
-		wantCompact bool
+		wantRecords int
 	}{
-		{name: "rewritten", args: []string{"push", "origin"}, wantArgs: "push -q origin\n", wantCompact: true},
-		{name: "unchanged", args: []string{"push", "--verbose", "origin"}, wantArgs: "push --verbose origin\n", wantCompact: true},
-		{name: "failure", args: []string{"push", "origin"}, wantArgs: "push -q origin\n", exitCode: 23},
+		{name: "captured", args: []string{"status"}, wantArgs: "status --porcelain -b\n", wantRecords:1},
+		{name: "inherited", args: []string{"push", "--verbose", "origin"}, wantArgs: "push --verbose origin\n"},
+		{name: "failure", args: []string{"status"}, wantArgs: "status --porcelain -b\n", exitCode: 23, wantRecords:1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			dir := t.TempDir()
 			invocations := filepath.Join(dir, "invocations")
-			raw := strings.Repeat("actual execution output ", 12) + "\n"
+			raw := "native diagnostic\n"
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("PRUNESH_TEST_INVOCATIONS", invocations)
 			t.Setenv("PRUNESH_TEST_OUTPUT", raw)
@@ -211,9 +211,6 @@ func TestRunExecutesTargetOnce(t *testing.T) {
 				t.Fatalf("executions: %q, want exactly %q", got, tc.wantArgs)
 			}
 			wantOut := raw
-			if tc.wantCompact {
-				wantOut = "ok\n"
-			}
 			if got := read(stdout); got != wantOut {
 				t.Fatalf("stdout: %q, want %q", got, wantOut)
 			}
@@ -229,7 +226,7 @@ func TestRunExecutesTargetOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s.TotalCommands != 1 || s.TokensIn != registry.EstimateTokens(raw) || s.TokensOut != registry.EstimateTokens(wantOut) {
+			if s.TotalCommands != tc.wantRecords || s.TokensIn != tc.wantRecords*registry.EstimateTokens(raw) || s.TokensOut != tc.wantRecords*registry.EstimateTokens(wantOut) {
 				t.Fatalf("gain must describe one actual execution: %+v", s)
 			}
 		})

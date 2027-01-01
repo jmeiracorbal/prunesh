@@ -26,8 +26,9 @@ func TestFilterMultipleFilesPassthrough(t *testing.T) {
 	}
 }
 
-func TestFilePathSkipsFlags(t *testing.T) {
-	if got := filePath([]string{"-n", "10", "src/main.go"}); got != "src/main.go" {
-		t.Fatalf("got %q", got)
+func TestExplicitReadRangesInherit(t *testing.T) {
+	m:=&Module{name:"head"}
+	for _,args:=range [][]string{{"-n","10","src/main.go"},{"-c","5","src/main.go"},{"-"},{"a","b"}} {
+		if filePath(args)!="" || testcontract.Captures(t,m,args) { t.Fatalf("explicit read captured: %v",args) }
 	}
 }

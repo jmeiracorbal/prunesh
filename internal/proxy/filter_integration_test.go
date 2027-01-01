@@ -132,8 +132,8 @@ func TestLsLargeOutputCompressed(t *testing.T) {
 	if len(compressed) >= len(raw) {
 		t.Errorf("expected compressed ls output to be shorter (%d >= %d)", len(compressed), len(raw))
 	}
-	if !strings.Contains(compressed, "40") && !strings.Contains(compressed, "files") {
-		t.Errorf("expected file count, got: %s", compressed)
+	if !strings.Contains(compressed, "70 entries") {
+		t.Errorf("expected entry count, got: %s", compressed)
 	}
 }
 

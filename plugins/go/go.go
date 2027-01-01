@@ -2,6 +2,7 @@
 package gocmd
 
 import (
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,18 +26,19 @@ func (m *Module) Name() string { return "go" }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
 	globals, sub, rest, ok := splitGoArgs(args)
-	if !ok || sub != "test" {
-		return plan, nil
+	if !ok || commandargs.Has(args, "-json", "--json", "-bench", "-benchmem", "-v", "-x", "-n", "-c", "-o", "-list", "-args", "-exec", "-help", "-h", "--help", "-test.v", "-test.bench", "-test.list") {
+		return plan,nil
 	}
-	if hasFlag(rest, "-json") || hasFlag(rest, "-bench") {
-		return plan, nil
+	switch sub {
+	case "test":
+		plan.Mode = contract.Capture
+		plan.Args = append(append(append([]string{}, globals...), "test", "-json"), rest...)
+	case "build", "vet":
+		plan.Mode = contract.Capture
 	}
-	out := append(append([]string{}, globals...), "test", "-json")
-	out = append(out, rest...)
-	plan.Args = out
-	return plan, nil
+	return plan,nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
@@ -92,6 +94,7 @@ func filterTestJSON(output string) (string, bool) {
 	}
 
 	jsonLines := 0
+	var unknown []string
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -99,18 +102,22 @@ func filterTestJSON(output string) (string, bool) {
 		}
 		var ev testEvent
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			unknown = append(unknown,line)
 			continue
 		}
 		jsonLines++
-		if ev.Package == "" {
+		if ev.Package == "" || ev.Action == "" {
+			unknown = append(unknown,line)
 			continue
 		}
 		p := getPkg(ev.Package)
 		switch ev.Action {
-		case "output":
+		case "output", "build-output":
 			if ev.Output != "" {
 				p.outputs = append(p.outputs, ev.Output)
 			}
+		case "build-fail":
+			p.status = "fail"
 		case "pass", "fail", "skip":
 			if ev.Test == "" {
 				p.status = ev.Action
@@ -125,6 +132,9 @@ func filterTestJSON(output string) (string, bool) {
 	if jsonLines == 0 {
 		return "", false
 	}
+	// Mixed diagnostics or unfamiliar event shapes cannot be summarized
+	// reliably. Keep the actual captured bytes, without another execution.
+	if len(unknown)!=0 { return output,true }
 
 	var okCount int
 	var totalElapsed float64
@@ -248,18 +258,6 @@ func capLines(output string, max int) string {
 	}
 	sb.WriteString(fmt.Sprintf("... (%d lines truncated)\n", len(lines)-max))
 	return sb.String()
-}
-
-func hasFlag(args []string, flag string) bool {
-	for _, a := range args {
-		if a == flag {
-			return true
-		}
-		if strings.HasPrefix(a, flag+"=") {
-			return true
-		}
-	}
-	return false
 }
 
 func splitGoArgs(args []string) (globals []string, sub string, rest []string, ok bool) {

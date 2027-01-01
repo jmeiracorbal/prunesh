@@ -21,7 +21,9 @@ const (
 
 type token struct {
 	kind tokenKind
-	val  string
+	val string
+	start int
+	insert bool
 }
 
 // Rewrite inserts pruneshBin before a registered command.
@@ -30,7 +32,7 @@ func Rewrite(cmd, pruneshBin string) (string, bool, error) {
 	if pruneshBin == "" {
 		return "", false, nil
 	}
-	if strings.Contains(cmd, "<<") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
+	if strings.Contains(cmd, "<<") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") || strings.Contains(cmd, "\n") {
 		return "", false, nil
 	}
 
@@ -40,6 +42,16 @@ func Rewrite(cmd, pruneshBin string) (string, bool, error) {
 	}
 
 	clauses := splitClauses(toks)
+	for _, cl := range clauses {
+		for _, t := range cl.toks {
+			if t.kind != tokWord { continue }
+			switch t.val {
+			case "if","then","elif","else","fi","for","while","until","do","done","case","esac","function","select","coproc","time","!":
+				return "",false,nil
+			}
+			break
+		}
+	}
 	changed := false
 	var out []token
 	for i, cl := range clauses {
@@ -60,7 +72,19 @@ func Rewrite(cmd, pruneshBin string) (string, bool, error) {
 	if !changed {
 		return "", false, nil
 	}
-	return join(out), true, nil
+	// Only insert the proxy prefix. Re-serializing shell words would change
+	// quoting, variable expansion, globbing, assignments and whitespace.
+	var result strings.Builder
+	pos := 0
+	for _, t := range out {
+		if !t.insert { continue }
+		result.WriteString(cmd[pos:t.start])
+		result.WriteString(shellQuote(pruneshBin))
+		result.WriteByte(' ')
+		pos = t.start
+	}
+	result.WriteString(cmd[pos:])
+	return result.String(), true, nil
 }
 
 type clause struct {
@@ -159,7 +183,7 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool, error) {
 	i := 0
 	for i < len(words) {
 		w := words[i]
-		if isAssign(w) || w == "sudo" || w == "env" {
+		if isAssign(w) {
 			i++
 			continue
 		}
@@ -189,8 +213,8 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool, error) {
 			continue
 		}
 		if wi == i {
-			out = append(out, token{kind: tokWord, val: pruneshBin})
-			out = append(out, token{kind: tokWord, val: base})
+			out = append(out, token{kind: tokWord, start: t.start, insert: true})
+			out = append(out, t)
 			wi++
 			continue
 		}
@@ -205,7 +229,7 @@ func commandName(toks []token) string {
 	i := 0
 	for i < len(words) {
 		w := words[i]
-		if isAssign(w) || w == "sudo" || w == "env" {
+		if isAssign(w) {
 			i++
 			continue
 		}
@@ -249,30 +273,6 @@ func basename(p string) string {
 		return p[i+1:]
 	}
 	return p
-}
-
-func join(toks []token) string {
-	var b strings.Builder
-	for i, t := range toks {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		switch t.kind {
-		case tokAnd:
-			b.WriteString("&&")
-		case tokOr:
-			b.WriteString("||")
-		case tokSemi:
-			b.WriteString(";")
-		case tokPipe:
-			b.WriteString("|")
-		case tokPipeAnd:
-			b.WriteString("|&")
-		default:
-			b.WriteString(shellQuote(t.val))
-		}
-	}
-	return b.String()
 }
 
 func shellQuote(s string) string {
@@ -334,11 +334,12 @@ func tokenize(cmd string) ([]token, bool) {
 			i++
 			continue
 		}
+		start := i
 		word, next, ok := readWord(cmd, i)
 		if !ok {
 			return nil, false
 		}
-		toks = append(toks, token{kind: tokWord, val: word})
+		toks = append(toks, token{kind: tokWord, val: word, start: start})
 		i = next
 	}
 	return toks, true
@@ -351,6 +352,11 @@ func readWord(s string, i int) (string, int, bool) {
 		c := s[i]
 		if c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '|' || c == '&' || c == '>' || c == '<' {
 			break
+		}
+		// Compound syntax and comments require a full shell parser. Leave the
+		// entire command untouched rather than guessing command boundaries.
+		if strings.ContainsRune("(){}#", rune(c)) {
+			return "", 0, false
 		}
 		if c == '\\' {
 			if i+1 >= n {

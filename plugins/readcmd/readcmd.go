@@ -25,7 +25,7 @@ func (m *Module) Name() string { return m.name }
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
 	args := req.Args
 	output := req.Output
-	if strings.TrimSpace(output) == "" {
+	if req.ExitCode!=0 || strings.TrimSpace(output) == "" {
 		return contract.FilterResult{Output: output}, nil
 	}
 	path := filePath(args)
@@ -40,29 +40,16 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 }
 
 func filePath(args []string) string {
-	var paths []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			paths = append(paths, args[i+1:]...)
-			break
-		}
-		if strings.HasPrefix(a, "-") {
-			if a == "-n" || a == "-c" {
-				i++
-			}
-			continue
-		}
-		paths = append(paths, a)
-	}
-	if len(paths) != 1 {
-		return ""
-	}
-	return paths[0]
+	if len(args)!=1 || args[0]=="-" || strings.HasPrefix(args[0],"-") { return "" }
+	return args[0]
 }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
+	// Only a single unmodified file read is eligible. Explicit ranges,
+	// byte counts, numbering and follow modes must retain exact streams.
+	if filePath(args)!="" { plan.Mode=contract.Capture }
+	return plan,nil
 }
 

@@ -52,15 +52,12 @@ func TestRewriteNonStatus(t *testing.T) {
 	}
 }
 
-func TestRewriteLogInjectsPretty(t *testing.T) {
+func TestPlainLogKeepsSelectedHistory(t *testing.T) {
 	m := &Module{}
-	got, ok := testcontract.ChangedArgs(t, m, []string{"log"})
-	if !ok {
-		t.Fatal("expected rewrite")
-	}
-	want := []string{"log", "--pretty=format:%h %s (%ar) <%an>", "-10"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v want %v", got, want)
+	args := []string{"log"}
+	plan := testcontract.Plan(t,m,args)
+	if !testcontract.Captures(t,m,args) || !reflect.DeepEqual(plan.Args,args) {
+		t.Fatalf("plain log must preserve its selected commits: %+v",plan)
 	}
 }
 
@@ -72,14 +69,10 @@ func TestRewriteLogHonorsUserFormatAndLimit(t *testing.T) {
 	}
 }
 
-func TestRewriteLogInjectsLimitForOneline(t *testing.T) {
+func TestExplicitLogFormatInherits(t *testing.T) {
 	m := &Module{}
-	got, ok := testcontract.ChangedArgs(t, m, []string{"log", "--oneline"})
-	if !ok {
-		t.Fatal("expected -50 when user passed format without limit")
-	}
-	if !reflect.DeepEqual(got, []string{"log", "-50", "--oneline"}) {
-		t.Fatalf("got %v", got)
+	for _,args:=range [][]string{{"log","--oneline"},{"log","--format=%H"},{"log","-n","20"}} {
+		if testcontract.Captures(t,m,args) { t.Fatalf("explicit history request captured: %v",args) }
 	}
 }
 
@@ -88,7 +81,7 @@ func TestFilterLogDefaultCap(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		fmt.Fprintf(&sb, "commit abc%04d\nAuthor: Dev <dev@example.com>\n\n    fix %d\n\n", i, i)
 	}
-	out := filterLog(nil, sb.String())
+	out := filterLog(sb.String())
 	if strings.Count(out, "commit ") != 10 {
 		t.Fatalf("expected 10 commits, got %d\n%s", strings.Count(out, "commit "), out)
 	}
