@@ -1,8 +1,7 @@
 import type { Plugin } from "@opencode-ai/plugin"
 import { existsSync } from "node:fs"
-import { spawnSync } from "node:child_process"
 
-function findGtkai(): string | null {
+function findPrunesh(): string | null {
   const fromPath = Bun.which("prunesh")
   if (fromPath) return fromPath
   const home = Bun.env.HOME
@@ -17,30 +16,26 @@ function findGtkai(): string | null {
   return null
 }
 
-function markerExists(): boolean {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" })
-  const root = r.status === 0 ? r.stdout.trim() : process.cwd()
-  return existsSync(`${root}/.prunesh`)
-}
 
 function runHook(prunesh: string, args: string[], payload: unknown): string {
   const r = Bun.spawnSync([prunesh, ...args], {
     stdin: new TextEncoder().encode(JSON.stringify(payload)),
-    stderr: "ignore",
+    stderr: "pipe",
   })
-  if (r.exitCode !== 0 || !r.stdout) return ""
+  if (r.exitCode !== 0) {
+    throw new Error(`prunesh hook failed (${r.exitCode}): ${r.stderr.toString().trim()}`)
+  }
   return r.stdout.toString().trim()
 }
 
-export const GtkAI: Plugin = async () => {
-  const prunesh = findGtkai()
+export const Prunesh: Plugin = async () => {
+  const prunesh = findPrunesh()
   const argsByCall = new Map<string, Record<string, unknown>>()
 
   return {
     "tool.execute.before": async (input, output) => {
       argsByCall.set(input.callID, output.args as Record<string, unknown>)
       if (!prunesh) return
-      if (!markerExists()) return
       if (input.tool !== "bash" && input.tool !== "shell") return
       const command = (output.args as { command?: unknown }).command
       if (typeof command !== "string" || command === "") return
@@ -50,13 +45,10 @@ export const GtkAI: Plugin = async () => {
         tool_input: output.args,
       })
       if (raw === "") return
-      let parsed: { command?: unknown }
-      try {
-        parsed = JSON.parse(raw) as { command?: unknown }
-      } catch {
-        return
+      const parsed = JSON.parse(raw) as { command?: unknown }
+      if (typeof parsed.command !== "string" || parsed.command === "") {
+        throw new Error("prunesh hook-pre returned an invalid command")
       }
-      if (typeof parsed.command !== "string" || parsed.command === "") return
       output.args.command = parsed.command
     },
 
@@ -64,7 +56,6 @@ export const GtkAI: Plugin = async () => {
       const args = argsByCall.get(input.callID)
       argsByCall.delete(input.callID)
       if (!prunesh) return
-      if (!markerExists()) return
       if (args === undefined) return
       if (input.tool === "bash" || input.tool === "shell") return
       if (output.output === "") return
@@ -86,13 +77,10 @@ export const GtkAI: Plugin = async () => {
         tool_response: [{ type: "text", text: output.output }],
       })
       if (raw === "") return
-      let parsed: { output?: unknown }
-      try {
-        parsed = JSON.parse(raw) as { output?: unknown }
-      } catch {
-        return
+      const parsed = JSON.parse(raw) as { output?: unknown }
+      if (typeof parsed.output !== "string") {
+        throw new Error("prunesh hook-post returned an invalid output")
       }
-      if (typeof parsed.output !== "string" || parsed.output === "") return
       output.output = parsed.output
     },
   }

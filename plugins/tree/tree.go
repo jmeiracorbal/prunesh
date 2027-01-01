@@ -2,9 +2,11 @@
 package tree
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -21,11 +23,8 @@ type Module struct{}
 
 func (m *Module) Name() string { return "tree" }
 
-func (m *Module) Rewrite(_ []string) ([]string, bool) {
-	return nil, false
-}
-
-func (m *Module) FilterOutput(_ []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var entries []string
 	for _, l := range lines {
@@ -36,7 +35,7 @@ func (m *Module) FilterOutput(_ []string, output string, _ int) string {
 		entries = append(entries, l)
 	}
 	if len(entries) < minCompact {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 
 	dirs, files := 0, 0
@@ -64,16 +63,11 @@ func (m *Module) FilterOutput(_ []string, output string, _ int) string {
 	}
 
 	result := sb.String()
-	if len(result) >= len(output) {
-		return output
-	}
-	return result
+	return contract.FilterResult{Output: result}, nil
 }
 
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
-}

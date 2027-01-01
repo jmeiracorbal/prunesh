@@ -2,10 +2,12 @@
 package ls
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -41,37 +43,30 @@ type Module struct{}
 
 func (m *Module) Name() string { return "ls" }
 
-func (m *Module) ExtraEnv(_ []string) []string {
-	return []string{"LC_ALL=C"}
-}
-
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args, Env: []string{"LC_ALL=C"}}
 	for _, a := range args {
 		if a == "--help" {
-			return nil, false
+			return plan, nil
 		}
 	}
 	out := buildArgs(args)
 	if sameArgs(out, args) {
-		return nil, false
+		return plan, nil
 	}
-	return out, true
+	plan.Args = out
+	return plan, nil
 }
 
-func (m *Module) FilterOutput(args []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
 	showAll := wantsAll(args)
 	if isLongListing(output) {
-		return compactLong(output, showAll)
+		return contract.FilterResult{Output: compactLong(output, showAll)}, nil
 	}
-	return compactNames(output, showAll)
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+	return contract.FilterResult{Output: compactNames(output, showAll)}, nil
 }
 
 func buildArgs(args []string) []string {
@@ -401,3 +396,4 @@ func extOf(name string) string {
 	}
 	return base[dot+1:]
 }
+

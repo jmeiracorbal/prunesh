@@ -146,17 +146,6 @@ func (d *DB) Active(argv0 string) (*Record, error) {
 	return &rec, nil
 }
 
-// HasActive reports whether an external plugin is installed for argv0.
-func HasActive(argv0 string) bool {
-	db, err := Open()
-	if err != nil {
-		return false
-	}
-	defer db.Close()
-	rec, err := db.Active(argv0)
-	return err == nil && rec != nil
-}
-
 // List returns all installed plugins ordered by argv0 and install time.
 func (d *DB) List() ([]Record, error) {
 	rows, err := d.db.Query(`

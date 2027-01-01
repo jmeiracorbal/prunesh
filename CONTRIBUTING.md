@@ -8,7 +8,7 @@ Thanks for contributing. By participating you agree to follow the
 | Change | Repository |
 |---|---|
 | Proxy, registry, install, hooks, agent integrations, built-in modules | [prunesh/prunesh](https://github.com/prunesh/prunesh) (this repo) |
-| Community / niche plugins | [prunesh/marketplace](https://github.com/prunesh/marketplace) |
+| Community / niche plugins | Independent Go modules implementing the public contract |
 
 A plugin does not need to modify core. If an implementation needs to touch
 `internal/` to work, that usually means the registry interface is incomplete —
@@ -53,8 +53,7 @@ obvious.
 Built-in filters live in `plugins/` and register via `init()`. Wire them with a
 blank import in `cmd/prunesh/main.go`.
 
-Modules implement `registry.Module` (`Name`, `Rewrite`, `FilterOutput`,
-`TokensBefore`, `TokensAfter`). Modules never import each other — shared logic
+Modules implement `contract.Module` (`Name`, `Prepare`, `Filter`). Modules never import each other — shared logic
 belongs in `internal/`.
 
 Filtering is heuristic and deterministic: truncation, grouping, comment
@@ -64,12 +63,10 @@ See the README section **Adding a built-in module** for a minimal skeleton.
 
 ## Community plugins
 
-External plugins speak `stdin/v1` over JSON stdin/stdout. Publish them through
-the marketplace — do not open a PR here to ship a niche command.
+External extensions implement the same public Go interface and use `contract.Serve` for the `stdin/v2` transport.
 
 - Authoring: [Writing a plugin](https://github.com/prunesh/prunesh#writing-a-plugin)
 - Publish flow: publish a GitHub release with the binary and a `prunesh.toml`; install with `prunesh plugin install github.com/<user>/<repo>@<version>`
-- Plugins catalog: https://prunesh.github.io/prunesh/plugins/
 
 ## Version bumps (maintainers)
 

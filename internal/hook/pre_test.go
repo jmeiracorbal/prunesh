@@ -4,10 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/prunesh/prunesh/internal/hook"
+
+	_ "github.com/prunesh/prunesh/plugins/find"
+	_ "github.com/prunesh/prunesh/plugins/git"
+	_ "github.com/prunesh/prunesh/plugins/grep"
+	_ "github.com/prunesh/prunesh/plugins/ls"
+	_ "github.com/prunesh/prunesh/plugins/rg"
 )
 
 func TestPreRewritesGitStatus(t *testing.T) {
@@ -55,7 +63,7 @@ func TestPreLeavesEcho(t *testing.T) {
 	}
 }
 
-func TestPreLeavesGtkai(t *testing.T) {
+func TestPreLeavesPrunesh(t *testing.T) {
 	payload := `{"tool_name":"Bash","tool_input":{"command":"prunesh git status"}}`
 	var out bytes.Buffer
 	ok, err := hook.RunPre(strings.NewReader(payload), &out, "prunesh", hook.AgentClaudeCode)
@@ -104,7 +112,7 @@ func TestPreRewritesRegisteredBash(t *testing.T) {
 	}
 }
 
-func TestPostSkipsGtkaiCommand(t *testing.T) {
+func TestPostSkipsPruneshCommand(t *testing.T) {
 	modified, _ := runHook(t, bashPayload("prunesh git status", strings.Repeat("M  file.go\n", 40)))
 	if modified {
 		t.Fatal("post-hook must not filter prunesh proxy output")
@@ -243,7 +251,7 @@ func TestPreLeavesEchoForCodex(t *testing.T) {
 	}
 }
 
-func TestPreLeavesGtkaiForCodex(t *testing.T) {
+func TestPreLeavesPruneshForCodex(t *testing.T) {
 	payload := `{"tool_name":"local_shell","tool_input":{"command":"prunesh git status"}}`
 	var out bytes.Buffer
 	ok, err := hook.RunPre(strings.NewReader(payload), &out, "prunesh", hook.AgentCodex)
@@ -273,5 +281,45 @@ func TestPreRewritesOpenCode(t *testing.T) {
 	}
 	if !strings.HasPrefix(result.Command, "prunesh ls") {
 		t.Fatalf("command %q", result.Command)
+	}
+}
+
+func TestPreResolutionFailureDeniesExecution(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".prunesh", "plugins.db"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"tool_name":"Bash","tool_input":{"command":"git status"}}`
+	for _, agent := range []hook.Agent{hook.AgentClaudeCode, hook.AgentCodex, hook.AgentCursor, hook.AgentOpenCode} {
+		t.Run(string(agent), func(t *testing.T) {
+			var out bytes.Buffer
+			handled, err := hook.RunPre(strings.NewReader(payload), &out, "prunesh", agent)
+			if agent == hook.AgentOpenCode {
+				if err == nil || handled || out.Len() != 0 {
+					t.Fatalf("expected explicit failure: %v, %v, %q", handled, err, out.String())
+				}
+				return
+			}
+			if err != nil || !handled {
+				t.Fatalf("expected denial: %v, %v", handled, err)
+			}
+			var result struct {
+				Permission string `json:"permission"`
+				UserMessage string `json:"user_message"`
+				UpdatedInput map[string]any `json:"updated_input"`
+				HookSpecificOutput struct {
+					PermissionDecision string `json:"permissionDecision"`
+					Reason string `json:"permissionDecisionReason"`
+					UpdatedInput map[string]any `json:"updatedInput"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil { t.Fatal(err) }
+			if agent == hook.AgentCursor {
+				if result.Permission != "deny" || result.UserMessage == "" || result.UpdatedInput != nil { t.Fatalf("invalid Cursor denial: %s", out.String()) }
+			} else if result.HookSpecificOutput.PermissionDecision != "deny" || result.HookSpecificOutput.Reason == "" || result.HookSpecificOutput.UpdatedInput != nil {
+				t.Fatalf("invalid denial: %s", out.String())
+			}
+		})
 	}
 }

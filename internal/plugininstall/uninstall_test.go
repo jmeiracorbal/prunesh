@@ -18,30 +18,34 @@ import (
 	"github.com/prunesh/prunesh/internal/testhome"
 )
 
-// minimalPluginSrc is a stdin/v1 compliant binary for tests.
+// minimalPluginSrc implements the public extension contract.
 const minimalPluginSrc = `package main
 
 import (
-	"encoding/json"
+	"context"
+	"fmt"
 	"os"
+
+	"github.com/prunesh/prunesh/contract"
 )
 
+type module struct{}
+
+func (module) Name() string { return "date" }
+
+func (module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: req.Args}, nil
+}
+
+func (module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: req.Output}, nil
+}
+
 func main() {
-	var req struct {
-		Operation string   ` + "`" + `json:"operation"` + "`" + `
-		Args      []string ` + "`" + `json:"args"` + "`" + `
-		Output    string   ` + "`" + `json:"output"` + "`" + `
-		ExitCode  int      ` + "`" + `json:"exit_code"` + "`" + `
-	}
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+	if err := contract.Serve(context.Background(), module{}, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	resp := map[string]interface{}{
-		"args":    req.Args,
-		"changed": false,
-		"output":  req.Output,
-	}
-	json.NewEncoder(os.Stdout).Encode(resp)
 }
 `
 
@@ -65,7 +69,7 @@ func buildLocalPlugin(t *testing.T, id, argv0 string) string {
 	manifest := pluginmanifest.Manifest{
 		ID:       id,
 		Command:  argv0,
-		Contract: "stdin/v1",
+		Contract: "stdin/v2",
 		Platforms: []string{
 			fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
 		},

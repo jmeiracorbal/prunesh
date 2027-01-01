@@ -22,53 +22,53 @@ import (
 )
 
 func TestRewriteNpmTest(t *testing.T) {
-	got, ok := Rewrite("npm test", "prunesh")
+	got, ok := rewriteForTest(t, "npm test", "prunesh")
 	if !ok || got != "prunesh npm test" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewriteDockerPS(t *testing.T) {
-	got, ok := Rewrite("docker ps", "prunesh")
+	got, ok := rewriteForTest(t, "docker ps", "prunesh")
 	if !ok || got != "prunesh docker ps" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewritePytest(t *testing.T) {
-	got, ok := Rewrite("pytest -v", "prunesh")
+	got, ok := rewriteForTest(t, "pytest -v", "prunesh")
 	if !ok || got != "prunesh pytest -v" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewritePythonMPytest(t *testing.T) {
-	got, ok := Rewrite("python -m pytest", "prunesh")
+	got, ok := rewriteForTest(t, "python -m pytest", "prunesh")
 	if !ok || got != "prunesh python -m pytest" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
-	got, ok = Rewrite("python3 -m pytest tests/", "prunesh")
+	got, ok = rewriteForTest(t, "python3 -m pytest tests/", "prunesh")
 	if !ok || got != "prunesh python3 -m pytest tests/" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewriteCargoTest(t *testing.T) {
-	got, ok := Rewrite("cargo test", "prunesh")
+	got, ok := rewriteForTest(t, "cargo test", "prunesh")
 	if !ok || got != "prunesh cargo test" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewriteGoTest(t *testing.T) {
-	got, ok := Rewrite("go test ./...", "prunesh")
+	got, ok := rewriteForTest(t, "go test ./...", "prunesh")
 	if !ok || got != "prunesh go test ./..." {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewriteGitStatus(t *testing.T) {
-	got, ok := Rewrite("git status", "prunesh")
+	got, ok := rewriteForTest(t, "git status", "prunesh")
 	if !ok || got != "prunesh git status" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
@@ -85,7 +85,7 @@ func TestRewritePrefixes(t *testing.T) {
 		{"sudo /usr/bin/git -C /tmp status", "sudo prunesh git -C /tmp status"},
 	}
 	for _, tc := range cases {
-		got, ok := Rewrite(tc.in, "prunesh")
+		got, ok := rewriteForTest(t, tc.in, "prunesh")
 		if !ok || got != tc.want {
 			t.Errorf("%q: got %q ok=%v want %q", tc.in, got, ok, tc.want)
 		}
@@ -93,49 +93,49 @@ func TestRewritePrefixes(t *testing.T) {
 }
 
 func TestRewriteUnregistered(t *testing.T) {
-	_, ok := Rewrite("echo hi", "prunesh")
+	_, ok := rewriteForTest(t, "echo hi", "prunesh")
 	if ok {
 		t.Fatal("echo should not be rewritten")
 	}
 }
 
-func TestRewriteAlreadyGtkai(t *testing.T) {
-	_, ok := Rewrite("prunesh git status", "prunesh")
+func TestRewriteAlreadyPrunesh(t *testing.T) {
+	_, ok := rewriteForTest(t, "prunesh git status", "prunesh")
 	if ok {
 		t.Fatal("already-proxied command should not be rewritten")
 	}
 }
 
 func TestRewriteEmptyBin(t *testing.T) {
-	_, ok := Rewrite("git status", "")
+	_, ok := rewriteForTest(t, "git status", "")
 	if ok {
 		t.Fatal("empty prunesh path must not rewrite")
 	}
 }
 
 func TestRewritePipelineLastGrep(t *testing.T) {
-	got, ok := Rewrite("cat foo | grep bar", "prunesh")
+	got, ok := rewriteForTest(t, "cat foo | grep bar", "prunesh")
 	if !ok || got != "cat foo | prunesh grep bar" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewritePipelineGitPass(t *testing.T) {
-	_, ok := Rewrite("git status | head", "prunesh")
+	_, ok := rewriteForTest(t, "git status | head", "prunesh")
 	if ok {
 		t.Fatal("unsafe pipeline last stage must pass through")
 	}
 }
 
 func TestRewriteAnd(t *testing.T) {
-	got, ok := Rewrite("cd /tmp && git status", "prunesh")
+	got, ok := rewriteForTest(t, "cd /tmp && git status", "prunesh")
 	if !ok || got != "cd /tmp && prunesh git status" {
 		t.Fatalf("got %q ok=%v", got, ok)
 	}
 }
 
 func TestRewriteRedirectPass(t *testing.T) {
-	_, ok := Rewrite("git status > /tmp/out", "prunesh")
+	_, ok := rewriteForTest(t, "git status > /tmp/out", "prunesh")
 	if ok {
 		t.Fatal("redirects must pass through")
 	}
@@ -153,41 +153,41 @@ func TestRewriteRegisteredModules(t *testing.T) {
 		{"tree -L 2", "prunesh tree -L 2"},
 	}
 	for _, tc := range cases {
-		got, ok := Rewrite(tc.in, "prunesh")
+		got, ok := rewriteForTest(t, tc.in, "prunesh")
 		if !ok || got != tc.want {
 			t.Errorf("%q: got %q ok=%v want %q", tc.in, got, ok, tc.want)
 		}
 	}
 }
 
-func TestBuiltinCapturePolicy(t *testing.T) {
+func TestRegisteredCommandsRoutedToProxy(t *testing.T) {
 	for _, tc := range []struct {
 		command string
 		want bool
 	}{
 		{"docker pull nginx", true},
-		{"docker logs --follow web", false},
-		{"docker exec -it web sh", false},
-		{"docker ps --format json", false},
+		{"docker logs --follow web", true},
+		{"docker exec -it web sh", true},
+		{"docker ps --format json", true},
 		{"kubectl -n default get pods", true},
-		{"kubectl get pods -ojson", false},
-		{"kubectl logs -f web", false},
-		{"kubectl exec -it web -- sh", false},
+		{"kubectl get pods -ojson", true},
+		{"kubectl logs -f web", true},
+		{"kubectl exec -it web -- sh", true},
 		{"gh -R owner/repo pr list", true},
-		{"gh pr checks --watch", false},
-		{"gh pr list --json number", false},
-		{"gh run view --log-failed", false},
+		{"gh pr checks --watch", true},
+		{"gh pr list --json number", true},
+		{"gh run view --log-failed", true},
 		{"pip install requests", true},
-		{"pip uninstall requests", false},
-		{"pip list --format=json", false},
+		{"pip uninstall requests", true},
+		{"pip list --format=json", true},
 		{"python -m pip install requests", true},
-		{"python app.py -m pip", false},
+		{"python app.py -m pip", true},
 		{"npm ci", true},
-		{"npm audit --json", false},
-		{"npm test -- --watch", false},
+		{"npm audit --json", true},
+		{"npm test -- --watch", true},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			got, ok := Rewrite(tc.command, "prunesh")
+			got, ok := rewriteForTest(t, tc.command, "prunesh")
 			if ok != tc.want {
 				t.Fatalf("rewrite = %q, %v; want %v", got, ok, tc.want)
 			}
@@ -196,4 +196,14 @@ func TestBuiltinCapturePolicy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rewriteForTest fails on an unexpected resolution error.
+func rewriteForTest(t *testing.T, command, binary string) (string, bool) {
+	t.Helper()
+	out, changed, err := Rewrite(command, binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, changed
 }

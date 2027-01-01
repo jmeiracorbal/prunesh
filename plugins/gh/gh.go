@@ -2,10 +2,12 @@
 package gh
 
 import (
+	"context"
 	"strings"
 
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/outputfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -14,17 +16,13 @@ func init() { registry.Register(&Module{}) }
 type Module struct{}
 
 func (*Module) Name() string { return "gh" }
-func (*Module) Rewrite([]string) ([]string, bool) { return nil, false }
-func (*Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (*Module) TokensAfter(output string) int { return registry.EstimateTokens(output) }
-
 func commands(args []string) (string, string, []string) {
 	group, rest := commandargs.Split(args, []string{"-R", "--repo"}, nil)
 	sub, rest := commandargs.Split(rest, nil, nil)
 	return group, sub, rest
 }
 
-func (*Module) Captures(args []string) bool {
+func (*Module) captures(args []string) bool {
 	group, sub, rest := commands(args)
 	if commandargs.Has(rest, "--json", "--jq", "-q", "--template", "-t", "--web", "-w", "--watch", "--log", "--log-failed", "--comments", "--help") {
 		return false
@@ -40,16 +38,19 @@ func (*Module) Captures(args []string) bool {
 	return false
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	if exitCode != 0 || !m.Captures(args) {
-		return output
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if exitCode != 0 || !m.captures(args) {
+		return contract.FilterResult{Output: output}, nil
 	}
 	group, sub, rest := commands(args)
 	if sub == "list" {
 		if commandargs.Has(rest, "--limit", "-L") {
-			return output
+			return contract.FilterResult{Output: output}, nil
 		}
-		return outputfilter.Head(output, 20)
+		return contract.FilterResult{Output: outputfilter.Head(output, 20)}, nil
 	}
 	if group == "pr" && sub == "checks" {
 		lines := strings.Split(output, "\n")
@@ -67,11 +68,20 @@ func (m *Module) FilterOutput(args []string, output string, exitCode int) string
 				lines[i] = strings.Join(cols[:len(cols)-1], "\t")
 			}
 		}
-		return strings.Join(lines, "\n")
+		return contract.FilterResult{Output: strings.Join(lines, "\n")}, nil
 	}
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) > 0 && strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "View this ") && strings.Contains(lines[len(lines)-1], "on GitHub") {
-		return strings.Join(lines[:len(lines)-1], "\n") + "\n"
+		return contract.FilterResult{Output: strings.Join(lines[:len(lines)-1], "\n") + "\n"}, nil
 	}
-	return output
+	return contract.FilterResult{Output: output}, nil
 }
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+

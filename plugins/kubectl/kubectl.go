@@ -2,11 +2,13 @@
 package kubectl
 
 import (
+	"context"
 	"regexp"
 	"strings"
 
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/outputfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -15,17 +17,13 @@ func init() { registry.Register(&Module{}) }
 type Module struct{}
 
 func (*Module) Name() string { return "kubectl" }
-func (*Module) Rewrite([]string) ([]string, bool) { return nil, false }
-func (*Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (*Module) TokensAfter(output string) int { return registry.EstimateTokens(output) }
-
 func subcommand(args []string) (string, []string) {
 	return commandargs.Split(args,
 		[]string{"--namespace", "-n", "--context", "--cluster", "--user", "--kubeconfig", "--server", "-s", "--request-timeout", "--as", "--as-group", "--token", "--certificate-authority", "--client-certificate", "--client-key", "--cache-dir"},
 		[]string{"--insecure-skip-tls-verify", "--match-server-version", "--disable-compression"})
 }
 
-func (*Module) Captures(args []string) bool {
+func (*Module) captures(args []string) bool {
 	sub, rest := subcommand(args)
 	if commandargs.Has(rest, "-o", "--output", "--template", "--raw", "--help", "-h") {
 		return false
@@ -43,13 +41,16 @@ func (*Module) Captures(args []string) bool {
 
 var padding = regexp.MustCompile(`[ \t]{2,}`)
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	if exitCode != 0 || !m.Captures(args) {
-		return output
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if exitCode != 0 || !m.captures(args) {
+		return contract.FilterResult{Output: output}, nil
 	}
 	sub, _ := subcommand(args)
 	if sub == "logs" {
-		return outputfilter.Tail(output, 100)
+		return contract.FilterResult{Output: outputfilter.Tail(output, 100)}, nil
 	}
 	// Keep every resource, field, condition and event. Only alignment is reduced.
 	lines := strings.Split(output, "\n")
@@ -68,5 +69,14 @@ func (m *Module) FilterOutput(args []string, output string, exitCode int) string
 			lines[i] = line[:len(line)-len(trimmed)] + padding.ReplaceAllString(trimmed, " ")
 		}
 	}
-	return strings.Join(lines, "\n")
+	return contract.FilterResult{Output: strings.Join(lines, "\n")}, nil
 }
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+

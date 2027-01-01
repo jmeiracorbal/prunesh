@@ -1,6 +1,7 @@
 package ls
 
 import (
+	"github.com/prunesh/prunesh/internal/testcontract"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,7 +9,7 @@ import (
 
 func TestRewriteInjectsLa(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite(nil)
+	got, ok := testcontract.ChangedArgs(t, m, nil)
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -19,7 +20,7 @@ func TestRewriteInjectsLa(t *testing.T) {
 
 func TestRewriteAlreadyLa(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"-la"})
+	_, ok := testcontract.ChangedArgs(t, m, []string{"-la"})
 	if ok {
 		t.Fatal("ls -la must not rewrite")
 	}
@@ -27,7 +28,7 @@ func TestRewriteAlreadyLa(t *testing.T) {
 
 func TestRewriteStripsDuplicateFlags(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"src"})
+	got, ok := testcontract.ChangedArgs(t, m, []string{"src"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -43,7 +44,7 @@ func TestFilterNamesCompact(t *testing.T) {
 		fmt.Fprintf(&sb, "handler_%02d.go\n", i)
 	}
 	raw := sb.String()
-	out := m.FilterOutput(nil, raw, 0)
+	out := testcontract.Output(t, m, nil, raw, 0)
 	if out == raw {
 		t.Fatal("expected compact listing")
 	}
@@ -67,7 +68,7 @@ func TestFilterLongListing(t *testing.T) {
 	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 src\n")
 	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 node_modules\n")
 	raw := sb.String()
-	out := m.FilterOutput([]string{"-l"}, raw, 0)
+	out := testcontract.Output(t, m, []string{"-l"}, raw, 0)
 	if strings.Contains(out, "node_modules") {
 		t.Fatalf("noise dir leaked: %s", out)
 	}
@@ -85,14 +86,14 @@ func TestFilterLongListing(t *testing.T) {
 func TestFilterSmallUnchanged(t *testing.T) {
 	m := &Module{}
 	raw := "main.go\ngo.mod\n"
-	if got := m.FilterOutput(nil, raw, 0); got != raw {
+	if got := testcontract.Output(t, m, nil, raw, 0); got != raw {
 		t.Fatalf("small listing must stay raw, got %q", got)
 	}
 }
 
 func TestExtraEnv(t *testing.T) {
 	m := &Module{}
-	got := m.ExtraEnv(nil)
+	got := testcontract.Plan(t, m, nil).Env
 	if len(got) != 1 || got[0] != "LC_ALL=C" {
 		t.Fatalf("got %v", got)
 	}

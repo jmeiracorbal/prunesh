@@ -2,9 +2,11 @@
 package grep
 
 import (
+	"context"
 	"strings"
 
 	"github.com/prunesh/prunesh/internal/matchgroup"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -16,14 +18,16 @@ type Module struct{}
 
 func (m *Module) Name() string { return "grep" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	if hasArg(args, "--help") {
-		return nil, false
+		return plan, nil
 	}
 	if hasShortOrLong(args, 'c', "--count") || hasShortOrLong(args, 'l', "--files-with-matches") ||
 		hasArg(args, "-L") || hasArg(args, "--files-without-match") ||
 		hasShortOrLong(args, 'o', "--only-matching") {
-		return nil, false
+		return plan, nil
 	}
 
 	var extra []string
@@ -34,21 +38,15 @@ func (m *Module) Rewrite(args []string) ([]string, bool) {
 		extra = append(extra, "-H")
 	}
 	if len(extra) == 0 {
-		return nil, false
+		return plan, nil
 	}
-	return append(extra, args...), true
+	plan.Args = append(extra, args...)
+	return plan, nil
 }
 
-func (m *Module) FilterOutput(_ []string, output string, _ int) string {
-	return matchgroup.Format(output)
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
+	return contract.FilterResult{Output: matchgroup.Format(output)}, nil
 }
 
 func hasArg(args []string, want string) bool {
@@ -73,3 +71,4 @@ func hasShortOrLong(args []string, short byte, long string) bool {
 	}
 	return false
 }
+

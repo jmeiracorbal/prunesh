@@ -17,12 +17,15 @@ type preOutput struct {
 type preSpecific struct {
 	HookEventName      string         `json:"hookEventName"`
 	PermissionDecision string         `json:"permissionDecision,omitempty"`
+	PermissionDecisionReason string `json:"permissionDecisionReason,omitempty"`
 	UpdatedInput       map[string]any `json:"updatedInput,omitempty"`
 }
 
 type cursorPreOutput struct {
 	Permission   string         `json:"permission"`
-	UpdatedInput map[string]any `json:"updated_input"`
+	UpdatedInput map[string]any `json:"updated_input,omitempty"`
+	UserMessage string `json:"user_message,omitempty"`
+	AgentMessage string `json:"agent_message,omitempty"`
 }
 
 type openCodePreOutput struct {
@@ -68,7 +71,10 @@ func RunPre(r io.Reader, w io.Writer, pruneshBin string, agent Agent) (bool, err
 		return false, nil
 	}
 
-	rewritten, changed := shell.Rewrite(cmd, pruneshBin)
+	rewritten, changed, err := shell.Rewrite(cmd, pruneshBin)
+	if err != nil {
+		return denyPre(w, agent, fmt.Errorf("resolve shell command: %w", err))
+	}
 	if !changed {
 		return false, nil
 	}
@@ -111,4 +117,26 @@ func writePre(w io.Writer, agent Agent, toolInput map[string]any, rewritten stri
 	}
 	_, err = fmt.Fprintln(w, string(out))
 	return true, err
+}
+
+// denyPre reports resolution failures in the agent's blocking response contract.
+// An OpenCode hook has no denial payload; its integration propagates the error.
+func denyPre(w io.Writer, agent Agent, cause error) (bool, error) {
+	var response any
+	switch agent {
+	case AgentClaudeCode, AgentCodex:
+		response = preOutput{HookSpecificOutput: preSpecific{
+			HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: cause.Error(),
+		}}
+	case AgentCursor:
+		response = cursorPreOutput{Permission: "deny", UserMessage: cause.Error(), AgentMessage: cause.Error()}
+	case AgentOpenCode:
+		return false, cause
+	default:
+		return false, fmt.Errorf("unknown agent %q: %w", agent, cause)
+	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		return false, fmt.Errorf("write denial: %w", err)
+	}
+	return true, nil
 }

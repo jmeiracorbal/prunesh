@@ -1,11 +1,13 @@
 package pytest
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/prunesh/prunesh/internal/pytestfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -65,8 +67,8 @@ FAILED tests/test_fail.py::test_broken - AssertionError: assert False
 
 func TestModuleRewritePassthrough(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"-v"})
-	if ok {
-		t.Fatal("pytest must not rewrite")
+	plan, err := m.Prepare(context.Background(), contract.PrepareRequest{Args: []string{"-v"}})
+	if err != nil || len(plan.Args) != 1 || plan.Args[0] != "-v" || plan.Mode != contract.Capture {
+		t.Fatalf("pytest must retain original arguments: %+v, %v", plan, err)
 	}
 }

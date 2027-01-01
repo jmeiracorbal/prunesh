@@ -2,10 +2,12 @@
 package gocmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -21,40 +23,38 @@ type Module struct{}
 
 func (m *Module) Name() string { return "go" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	globals, sub, rest, ok := splitGoArgs(args)
 	if !ok || sub != "test" {
-		return nil, false
+		return plan, nil
 	}
 	if hasFlag(rest, "-json") || hasFlag(rest, "-bench") {
-		return nil, false
+		return plan, nil
 	}
 	out := append(append([]string{}, globals...), "test", "-json")
 	out = append(out, rest...)
-	return out, true
+	plan.Args = out
+	return plan, nil
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	_, sub, _, ok := splitGoArgs(args)
 	if !ok {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	switch sub {
 	case "test":
-		return filterTest(output)
+		return contract.FilterResult{Output: filterTest(output)}, nil
 	case "build", "vet":
-		return filterBuildVet(output, exitCode)
+		return contract.FilterResult{Output: filterBuildVet(output, exitCode)}, nil
 	default:
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
 }
 
 type testEvent struct {
@@ -293,3 +293,4 @@ func splitGoArgs(args []string) (globals []string, sub string, rest []string, ok
 	}
 	return globals, "", nil, false
 }
+

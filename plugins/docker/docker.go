@@ -2,6 +2,7 @@
 package docker
 
 import (
+	"context"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/outputfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -27,12 +29,8 @@ type Module struct{}
 
 func (m *Module) Name() string { return "docker" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
-	return nil, false
-}
-
-// Captures restricts buffering to finite, human-readable Docker commands.
-func (m *Module) Captures(args []string) bool {
+// captures restricts buffering to finite, human-readable Docker commands.
+func (m *Module) captures(args []string) bool {
 	sub, rest := dockerCommand(args)
 	if commandargs.Has(rest, "--format", "--quiet", "-q", "--help") {
 		return false
@@ -46,28 +44,31 @@ func (m *Module) Captures(args []string) bool {
 	return false
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	if exitCode != 0 || !m.Captures(args) {
-		return output
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if exitCode != 0 || !m.captures(args) {
+		return contract.FilterResult{Output: output}, nil
 	}
 	sub, _ := dockerCommand(args)
 	switch sub {
 	case "ps":
-		return filterPS(output)
+		return contract.FilterResult{Output: filterPS(output)}, nil
 	case "images":
-		return filterImages(output)
+		return contract.FilterResult{Output: filterImages(output)}, nil
 	case "logs":
-		return outputfilter.Tail(output, maxLogLines)
+		return contract.FilterResult{Output: outputfilter.Tail(output, maxLogLines)}, nil
 	case "inspect":
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, []byte(output)); err != nil {
-			return output
+			return contract.FilterResult{Output: output}, nil
 		}
-		return compact.String() + "\n"
+		return contract.FilterResult{Output: compact.String() + "\n"}, nil
 	case "pull":
-		return filterPull(output)
+		return contract.FilterResult{Output: filterPull(output)}, nil
 	}
-	return output
+	return contract.FilterResult{Output: output}, nil
 }
 
 func dockerCommand(args []string) (string, []string) {
@@ -116,14 +117,6 @@ func filterPull(output string) string {
 		return output
 	}
 	return strings.Join(kept, "\n") + "\n"
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
 }
 
 func filterPS(output string) string {
@@ -189,3 +182,12 @@ var columnSeparator = regexp.MustCompile(` {2,}|\t+`)
 func splitFields(line string) []string {
 	return columnSeparator.Split(strings.TrimSpace(line), -1)
 }
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+

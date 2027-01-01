@@ -2,10 +2,12 @@
 package find
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -23,11 +25,8 @@ type Module struct{}
 
 func (m *Module) Name() string { return "find" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
-	return nil, false
-}
-
-func (m *Module) FilterOutput(_ []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var paths []string
 	for _, l := range lines {
@@ -39,7 +38,7 @@ func (m *Module) FilterOutput(_ []string, output string, _ int) string {
 
 	total := len(paths)
 	if total == 0 || total < minCompact {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 
 	byDir := map[string][]string{}
@@ -124,18 +123,7 @@ func (m *Module) FilterOutput(_ []string, output string, _ int) string {
 	}
 
 	result := sb.String()
-	if len(result) >= len(output) {
-		return output
-	}
-	return result
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+	return contract.FilterResult{Output: result}, nil
 }
 
 func splitPath(p string) (dir, name string) {
@@ -162,3 +150,9 @@ func extOf(path string) string {
 	}
 	return name[dot+1:]
 }
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+

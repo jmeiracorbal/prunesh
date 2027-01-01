@@ -2,10 +2,12 @@
 package npmtest
 
 import (
+	"context"
 	"strings"
 
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/outputfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -19,11 +21,7 @@ type npmModule struct{}
 
 func (m *npmModule) Name() string { return "npm" }
 
-func (m *npmModule) Rewrite(args []string) ([]string, bool) {
-	return nil, false
-}
-
-func (*npmModule) Captures(args []string) bool {
+func (*npmModule) captures(args []string) bool {
 	if len(args) == 0 || commandargs.Has(args, "--json", "--parseable", "-p", "--watch", "--watchAll", "--interactive", "--help") {
 		return false
 	}
@@ -37,12 +35,15 @@ func (*npmModule) Captures(args []string) bool {
 	return false
 }
 
-func (m *npmModule) FilterOutput(args []string, output string, exitCode int) string {
-	if exitCode != 0 || !m.Captures(args) || output == "" {
-		return output
+func (m *npmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if exitCode != 0 || !m.captures(args) || output == "" {
+		return contract.FilterResult{Output: output}, nil
 	}
 	if IsPackageTest(args) {
-		return Filter(output, exitCode)
+		return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 	}
 	switch args[0] {
 	case "install", "i", "ci", "add", "uninstall", "remove", "rm":
@@ -56,11 +57,11 @@ func (m *npmModule) FilterOutput(args []string, output string, exitCode int) str
 			}
 			kept = append(kept, line)
 		}
-		return strings.Join(kept, "\n") + "\n"
+		return contract.FilterResult{Output: strings.Join(kept, "\n") + "\n"}, nil
 	case "ls", "list":
-		return outputfilter.Head(output, 50)
+		return contract.FilterResult{Output: outputfilter.Head(output, 50)}, nil
 	case "outdated":
-		return outputfilter.Head(output, 30)
+		return contract.FilterResult{Output: outputfilter.Head(output, 30)}, nil
 	case "audit":
 		var kept []string
 		for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
@@ -68,60 +69,68 @@ func (m *npmModule) FilterOutput(args []string, output string, exitCode int) str
 				kept = append(kept, line)
 			}
 		}
-		return strings.Join(kept, "\n") + "\n"
+		return contract.FilterResult{Output: strings.Join(kept, "\n") + "\n"}, nil
 	}
-	return output
-}
-
-func (m *npmModule) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (m *npmModule) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+	return contract.FilterResult{Output: output}, nil
 }
 
 type pnpmModule struct{}
 
 func (m *pnpmModule) Name() string { return "pnpm" }
 
-func (m *pnpmModule) Rewrite(args []string) ([]string, bool) {
-	return nil, false
-}
-
-func (*pnpmModule) Captures(args []string) bool {
+func (*pnpmModule) captures(args []string) bool {
 	return IsPackageTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
 }
 
-func (m *pnpmModule) FilterOutput(args []string, output string, exitCode int) string {
-	if !m.Captures(args) || exitCode != 0 {
-		return output
+func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if !m.captures(args) || exitCode != 0 {
+		return contract.FilterResult{Output: output}, nil
 	}
-	return Filter(output, exitCode)
-}
-
-func (m *pnpmModule) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (m *pnpmModule) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 }
 
 type npxModule struct{}
 
 func (m *npxModule) Name() string { return "npx" }
 
-func (m *npxModule) Rewrite(args []string) ([]string, bool) {
-	return nil, false
-}
-
-func (*npxModule) Captures(args []string) bool {
+func (*npxModule) captures(args []string) bool {
 	return IsNpxTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
 }
 
-func (m *npxModule) FilterOutput(args []string, output string, exitCode int) string {
-	if !m.Captures(args) || exitCode != 0 {
-		return output
+func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if !m.captures(args) || exitCode != 0 {
+		return contract.FilterResult{Output: output}, nil
 	}
-	return Filter(output, exitCode)
+	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 }
 
-func (m *npxModule) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (m *npxModule) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+func (m *npmModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
+
+func (m *pnpmModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (m *npxModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+

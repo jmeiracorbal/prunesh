@@ -3,14 +3,15 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
-	"github.com/prunesh/prunesh/internal/pluginregistry"
-	"github.com/prunesh/prunesh/internal/pluginsubprocess"
+	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/resolver"
 	"github.com/prunesh/prunesh/internal/registry"
 	"github.com/prunesh/prunesh/internal/text"
 	"github.com/prunesh/prunesh/plugins/gain"
@@ -19,7 +20,8 @@ import (
 // Run attempts the target command once, with the final arguments. Output and
 // gain are derived exclusively from that execution; no retry or baseline run.
 func Run(name string, args []string) int {
-	mod, err := resolveModule(name)
+	ctx := context.Background()
+	mod, err := resolver.Resolve(name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: resolve module %q: %v\n", name, err)
 		return 1
@@ -29,19 +31,20 @@ func Run(name string, args []string) int {
 		return 1
 	}
 
-	capture := registry.Captures(mod, args)
-	execArgs := args
-	var env []string
-	if capture {
-		if rewritten, changed := mod.Rewrite(args); changed {
-			execArgs = rewritten
-		}
-		env = extraEnv(mod, execArgs)
+	req := contract.PrepareRequest{Args: append([]string(nil), args...)}
+	plan, err := mod.Prepare(ctx, contract.PrepareRequest{Args: append([]string(nil), req.Args...)})
+	if err == nil {
+		err = contract.ValidatePlan(req, plan)
 	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: prepare %q: %v\n", name, err)
+		return 1
+	}
+	capture := plan.Mode == contract.Capture
 
 	start := time.Now()
 
-	rawOut, execErr, execCode, execFail := runCmd(name, execArgs, env, capture)
+	rawOut, execErr, execCode, execFail := runCmd(name, plan.Args, plan.Env, capture)
 	elapsed := time.Since(start)
 	if execFail != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: %v\n", execFail)
@@ -52,48 +55,33 @@ func Run(name string, args []string) int {
 		return execCode
 	}
 
-	stripped := text.StripANSI(rawOut)
-	filtered := mod.FilterOutput(execArgs, stripped, execCode)
-	shown := registry.NeverWorse(rawOut, filtered)
+	if execErr != "" {
+		_, _ = os.Stderr.WriteString(execErr)
+	}
+	result, err := mod.Filter(ctx, contract.FilterRequest{
+		Args: plan.Args, Output: text.StripANSI(rawOut), ExitCode: execCode,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: filter %q: %v\n", name, err)
+		if execCode != 0 {
+			return execCode
+		}
+		return 1
+	}
+	shown := registry.NeverWorse(rawOut, result.Output)
 
 	if _, werr := os.Stdout.WriteString(shown); werr != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: write stdout: %v\n", werr)
 	}
-	if execErr != "" {
-		_, _ = os.Stderr.WriteString(execErr)
-	}
-
 	label := name
 	if len(args) > 0 {
 		label = name + " " + strings.Join(args, " ")
 	}
-	recordGain(label, rawOut, shown, elapsed)
+	if err := recordGain(label, rawOut, shown, elapsed); err != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: record metrics: %v\n", err)
+	}
 
 	return execCode
-}
-
-func resolveModule(name string) (registry.Module, error) {
-	db, err := pluginregistry.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	rec, err := db.Active(name)
-	if err != nil {
-		return nil, err
-	}
-	if rec == nil {
-		return registry.Get(name), nil
-	}
-	return pluginsubprocess.NewModule(name, rec.BinaryPath), nil
-}
-
-func extraEnv(mod registry.Module, args []string) []string {
-	inj, ok := mod.(registry.EnvInjector)
-	if !ok {
-		return nil
-	}
-	return inj.ExtraEnv(args)
 }
 
 func runCmd(name string, args []string, env []string, capture bool) (stdout, stderr string, code int, err error) {
@@ -119,11 +107,11 @@ func runCmd(name string, args []string, env []string, capture bool) (stdout, std
 	return outBuf.String(), errBuf.String(), code, err
 }
 
-func recordGain(cmd, raw, shown string, elapsed time.Duration) {
+func recordGain(cmd, raw, shown string, elapsed time.Duration) error {
 	t, err := gain.Open()
 	if err != nil {
-		return
+		return err
 	}
 	defer t.Close()
-	_ = t.Record(cmd, registry.EstimateTokens(raw), registry.EstimateTokens(shown), elapsed)
+	return t.Record(cmd, registry.EstimateTokens(raw), registry.EstimateTokens(shown), elapsed)
 }

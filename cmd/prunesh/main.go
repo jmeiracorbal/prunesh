@@ -9,10 +9,8 @@ import (
 
 	"github.com/prunesh/prunesh/internal/hook"
 	"github.com/prunesh/prunesh/internal/jsonmerge"
-	"github.com/prunesh/prunesh/internal/pluginregistry"
 	"github.com/prunesh/prunesh/internal/projectmarker"
 	"github.com/prunesh/prunesh/internal/proxy"
-	"github.com/prunesh/prunesh/internal/registry"
 	"github.com/prunesh/prunesh/plugins/gain"
 	"github.com/prunesh/prunesh/plugins/mcpscan"
 
@@ -85,17 +83,17 @@ func main() {
 		agent, err := parseAgentFlag(os.Args[2:])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 		bin, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 		_, err = hook.RunPre(os.Stdin, os.Stdout, bin, agent)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 
 	case "hook-post":
@@ -154,11 +152,6 @@ func main() {
 		runPlugin(os.Args[2:])
 
 	default:
-		if registry.Get(os.Args[1]) == nil && !pluginregistry.HasActive(os.Args[1]) {
-			fmt.Fprintf(os.Stderr, "prunesh: unknown command %q\n\n", os.Args[1])
-			usage()
-			os.Exit(1)
-		}
 		os.Exit(proxy.Run(os.Args[1], os.Args[2:]))
 	}
 }

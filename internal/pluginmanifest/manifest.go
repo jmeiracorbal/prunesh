@@ -8,23 +8,11 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/prunesh/prunesh/contract"
 	"golang.org/x/mod/semver"
 )
 
 var idRegex = regexp.MustCompile(`^[a-z0-9_-]+/[a-z0-9_-]+$`)
-
-// availableContracts lists the plugin communication protocols this version of prunesh supports.
-// Add new entries here when a new protocol (e.g. grpc/v1) is implemented.
-var availableContracts = []string{"stdin/v1"}
-
-func contractSupported(c string) bool {
-	for _, v := range availableContracts {
-		if v == c {
-			return true
-		}
-	}
-	return false
-}
 
 // Validate checks manifest fields, platform, and core version compatibility.
 func (m *Manifest) Validate(runningPrunesh, platform string) error {
@@ -34,8 +22,8 @@ func (m *Manifest) Validate(runningPrunesh, platform string) error {
 	if strings.TrimSpace(m.Command) == "" {
 		return fmt.Errorf("command must not be empty")
 	}
-	if !contractSupported(m.Contract) {
-		return fmt.Errorf("unsupported contract %q (supported: %s)", m.Contract, strings.Join(availableContracts, ", "))
+	if m.Contract != contract.Protocol {
+		return fmt.Errorf("unsupported contract %q (required: %s)", m.Contract, contract.Protocol)
 	}
 	if !semver.IsValid(normalizeSemver(m.PruneshCoreVersion.Version)) {
 		return fmt.Errorf("prunesh-core-version.version %q is not valid semver", m.PruneshCoreVersion.Version)

@@ -8,17 +8,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/prunesh/prunesh/internal/registry"
-	"github.com/prunesh/prunesh/internal/text"
 	readmod "github.com/prunesh/prunesh/plugins/read"
 )
 
 // ── Input structures ──────────────────────────────────────────────────────────
-
-type bashResponse struct {
-	Stdout      string `json:"stdout"`
-	Interrupted bool   `json:"interrupted"`
-}
 
 type textContent struct {
 	Type string `json:"type"`
@@ -30,10 +23,6 @@ type hookInput struct {
 	ToolInput  json.RawMessage `json:"tool_input"`
 	ToolResp   json.RawMessage `json:"tool_response"`
 	ToolOutput json.RawMessage `json:"tool_output"`
-}
-
-type bashInput struct {
-	Command string `json:"command"`
 }
 
 type readInput struct {
@@ -48,7 +37,7 @@ type hookOutput struct {
 
 type hookSpecific struct {
 	HookEventName    string        `json:"hookEventName"`
-	UpdatedOutput    *string       `json:"updatedOutput,omitempty"`
+
 	UpdatedMCPOutput []textContent `json:"updatedMCPToolOutput,omitempty"`
 }
 
@@ -114,42 +103,12 @@ func Run(r io.Reader, w io.Writer, agent Agent) (bool, error) {
 	}
 
 	switch {
-	case isShellTool(input.ToolName):
-		return handleBash(input, w, agent)
 	case input.ToolName == "Read" || input.ToolName == "read":
 		return handleRead(input, w, agent)
 	case strings.HasPrefix(input.ToolName, "mcp__") || strings.HasPrefix(input.ToolName, "MCP:"):
 		return handleMCP(input, w, agent)
 	}
 	return false, nil
-}
-
-// ── Bash handler ──────────────────────────────────────────────────────────────
-
-func handleBash(input hookInput, w io.Writer, agent Agent) (bool, error) {
-	if agent != AgentClaudeCode {
-		return false, nil
-	}
-
-	var bi bashInput
-	if err := json.Unmarshal(input.ToolInput, &bi); err != nil {
-		return false, nil
-	}
-
-	var resp bashResponse
-	if err := json.Unmarshal(input.ToolResp, &resp); err != nil {
-		return false, nil
-	}
-	if resp.Stdout == "" {
-		return false, nil
-	}
-
-	filtered, changed := filterBashOutput(bi.Command, resp.Stdout)
-	if !changed {
-		return false, nil
-	}
-
-	return writeOutput(w, agent, &filtered, nil)
 }
 
 func responseBody(input hookInput, agent Agent) json.RawMessage {
@@ -159,32 +118,6 @@ func responseBody(input hookInput, agent Agent) json.RawMessage {
 	default:
 		return input.ToolResp
 	}
-}
-
-func filterBashOutput(command, output string) (string, bool) {
-	// Extract the base command (first word, strip path)
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return output, false
-	}
-
-	base := fields[0]
-	if idx := strings.LastIndex(base, "/"); idx >= 0 {
-		base = base[idx+1:]
-	}
-	if base == "prunesh" {
-		return output, false
-	}
-
-	mod := registry.Get(base)
-	if mod == nil || !registry.Captures(mod, fields[1:]) {
-		return output, false
-	}
-
-	stripped := text.StripANSI(output)
-	filtered := mod.FilterOutput(fields[1:], stripped, -1)
-	shown := registry.NeverWorse(output, filtered)
-	return shown, shown != output
 }
 
 // ── MCP handler ───────────────────────────────────────────────────────────────
@@ -213,7 +146,7 @@ func handleMCP(input hookInput, w io.Writer, agent Agent) (bool, error) {
 		return false, nil
 	}
 
-	return writeOutput(w, agent, nil, contents)
+	return writeOutput(w, agent, contents)
 }
 
 func readFilePath(toolInput json.RawMessage) (string, bool) {
@@ -287,13 +220,13 @@ func handleRead(input hookInput, w io.Writer, agent Agent) (bool, error) {
 		return false, nil
 	}
 
-	return writeOutput(w, agent, nil, contents)
+	return writeOutput(w, agent, contents)
 }
 
 // ── Output writer ─────────────────────────────────────────────────────────────
 
-func writeOutput(w io.Writer, agent Agent, bashOut *string, mcpOut []textContent) (bool, error) {
-	out, err := marshalPost(agent, bashOut, mcpOut)
+func writeOutput(w io.Writer, agent Agent, mcpOut []textContent) (bool, error) {
+	out, err := marshalPost(agent, mcpOut)
 	if err != nil {
 		return false, err
 	}
@@ -301,15 +234,11 @@ func writeOutput(w io.Writer, agent Agent, bashOut *string, mcpOut []textContent
 	return true, err
 }
 
-func marshalPost(agent Agent, bashOut *string, mcpOut []textContent) ([]byte, error) {
+func marshalPost(agent Agent, mcpOut []textContent) ([]byte, error) {
 	switch agent {
 	case AgentClaudeCode:
 		spec := hookSpecific{HookEventName: "PostToolUse"}
-		if bashOut != nil {
-			spec.UpdatedOutput = bashOut
-		} else {
-			spec.UpdatedMCPOutput = mcpOut
-		}
+		spec.UpdatedMCPOutput = mcpOut
 		return json.Marshal(hookOutput{HookSpecificOutput: spec})
 	case AgentCursor:
 		if len(mcpOut) == 0 {
@@ -318,9 +247,7 @@ func marshalPost(agent Agent, bashOut *string, mcpOut []textContent) ([]byte, er
 		return json.Marshal(cursorPostOutput{UpdatedMCPToolOutput: mcpOut})
 	case AgentOpenCode:
 		text := ""
-		if bashOut != nil {
-			text = *bashOut
-		} else if len(mcpOut) > 0 {
+		if len(mcpOut) > 0 {
 			text = mcpOut[0].Text
 		}
 		if text == "" {

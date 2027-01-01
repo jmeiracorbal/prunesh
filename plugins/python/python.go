@@ -2,9 +2,11 @@
 package python
 
 import (
+	"context"
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/pipfilter"
 	"github.com/prunesh/prunesh/internal/pytestfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -37,7 +39,7 @@ func invocation(args []string) (string, int) {
 	return "", 0
 }
 
-func (*Module) Captures(args []string) bool {
+func (*Module) captures(args []string) bool {
 	name, start := invocation(args)
 	switch name {
 	case "pip":
@@ -48,36 +50,39 @@ func (*Module) Captures(args []string) bool {
 	return false
 }
 
-func (*Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	name, start := invocation(args)
 	if name != "pip" {
-		return nil, false
+		return plan, nil
 	}
 	rewritten, changed := pipfilter.Rewrite(args[start:])
 	if !changed {
-		return nil, false
+		return plan, nil
 	}
-	return append(append([]string(nil), args[:start]...), rewritten...), true
+	plan.Args = append(append([]string(nil), args[:start]...), rewritten...)
+	return plan, nil
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	if !m.Captures(args) {
-		return output
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if !m.captures(args) {
+		return contract.FilterResult{Output: output}, nil
 	}
 	name, start := invocation(args)
 	switch name {
 	case "pip":
-		return pipfilter.FilterOutput(args[start:], output, exitCode)
+		return contract.FilterResult{Output: pipfilter.FilterOutput(args[start:], output, exitCode)}, nil
 	case "pytest":
-		return pytestfilter.Filter(output, exitCode)
+		return contract.FilterResult{Output: pytestfilter.Filter(output, exitCode)}, nil
 	}
-	return output
+	return contract.FilterResult{Output: output}, nil
 }
 
-func (*Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (*Module) TokensAfter(output string) int { return registry.EstimateTokens(output) }
 
-func IsPytestInvocation(args []string) bool {
-	name, _ := invocation(args)
-	return name == "pytest"
-}
