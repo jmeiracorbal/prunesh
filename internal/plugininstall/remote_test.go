@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -37,7 +38,17 @@ func writeModule(t *testing.T, proxy, module, version string, files map[string][
 
 func TestRemoteVersionedPackageThroughGoProxy(t *testing.T) {
 	t.Setenv("HOME",t.TempDir())
-	t.Setenv("GOMODCACHE",t.TempDir())
+	cache := t.TempDir()
+	t.Setenv("GOMODCACHE", cache)
+	// Go module directories are read-only by default. Clean the isolated cache
+	// with the Go toolchain before testing.TempDir removes its parent.
+	t.Cleanup(func() {
+		cmd := exec.Command("go", "clean", "-modcache")
+		cmd.Env = append(os.Environ(), "GOMODCACHE="+cache)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("clean isolated module cache: %v\n%s", err, out)
+		}
+	})
 	t.Setenv("GOSUMDB","off")
 	t.Setenv("GOPRIVATE","")
 	t.Setenv("GONOPROXY","")
