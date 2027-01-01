@@ -116,7 +116,7 @@ func TestUninstallWaitsForInvocation(t *testing.T) {
 	dir:=localSource(t,"example.com/leased","date")
 	rec,err:=plugininstall.Install(dir,false)
 	if err!=nil { t.Fatal(err) }
-	lease,err:=pluginregistry.Lock(false)
+	lease,err:=pluginregistry.Open()
 	if err!=nil { t.Fatal(err) }
 	done:=make(chan error,1)
 	go func(){done<-plugininstall.Uninstall("date")}()
@@ -145,7 +145,7 @@ func TestInstallDoesNotCallPrepareOrFilter(t *testing.T) {
 	if _,err:=plugininstall.Install(dir,false);err!=nil { t.Fatal(err) }
 }
 
-func TestListReconcilesUnreferencedArtifacts(t *testing.T) {
+func TestListIsReadOnlyAndMutationReconcilesArtifacts(t *testing.T) {
 	home:=t.TempDir()
 	t.Setenv("HOME",home)
 	t.Setenv("GOPROXY","off")
@@ -157,12 +157,19 @@ func TestListReconcilesUnreferencedArtifacts(t *testing.T) {
 	if err:=os.WriteFile(orphan,[]byte("partial"),0600);err!=nil { t.Fatal(err) }
 	recs,err:=plugininstall.List()
 	if err!=nil || len(recs)!=1 { t.Fatalf("list: %+v, %v",recs,err) }
-	if _,err:=os.Stat(orphan);!os.IsNotExist(err) { t.Fatalf("orphan survives reconciliation: %v",err) }
+	if _,err:=os.Stat(orphan);err!=nil { t.Fatalf("list changed storage: %v",err) }
+	abandoned:=filepath.Join(filepath.Dir(rec.BinaryPath),".stage-interrupted","work")
+	if err:=os.MkdirAll(abandoned,0700);err!=nil { t.Fatal(err) }
+	if err:=os.WriteFile(filepath.Join(abandoned,"partial"),[]byte("abandoned"),0600);err!=nil { t.Fatal(err) }
+	if _,err:=plugininstall.Install(dir,false);err!=nil { t.Fatal(err) }
+	if _,err:=os.Stat(orphan);!os.IsNotExist(err) { t.Fatalf("orphan survives mutation: %v",err) }
+	if _,err:=os.Stat(filepath.Dir(abandoned));!os.IsNotExist(err) { t.Fatalf("abandoned stage survives mutation: %v",err) }
 	if _,err:=os.Stat(rec.BinaryPath);err!=nil { t.Fatal(err) }
 }
 
 func TestFailedBuildLeavesNoStagingArtifacts(t *testing.T) {
-	t.Setenv("HOME",t.TempDir())
+	home:=t.TempDir()
+	t.Setenv("HOME",home)
 	t.Setenv("GOPROXY","off")
 	t.Setenv("GOSUMDB","off")
 	stageRoot:=t.TempDir()
@@ -179,5 +186,16 @@ func TestFailedBuildLeavesNoStagingArtifacts(t *testing.T) {
 			t.Fatalf("staging directory remains: %s",entry.Name())
 		}
 	}
+	if _,err:=os.Stat(filepath.Join(home,".prunesh","extensions"));!os.IsNotExist(err) { t.Fatalf("managed staging remains: %v",err) }
 	if active(t,"date")!=nil { t.Fatal("failed build registered") }
+}
+
+func TestReservedCommandCannotBeInstalled(t *testing.T) {
+	home:=t.TempDir()
+	t.Setenv("HOME",home)
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/reserved","plugin")
+	if _,err:=plugininstall.Install(dir,true);err==nil || !strings.Contains(err.Error(),"reserved") { t.Fatalf("reserved command accepted: %v",err) }
+	if _,err:=os.Stat(filepath.Join(home,".prunesh","extensions"));!os.IsNotExist(err) { t.Fatalf("reserved command left artifacts: %v",err) }
 }

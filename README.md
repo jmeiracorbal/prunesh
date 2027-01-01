@@ -181,7 +181,12 @@ removes its external assignment and restores the builtin if one exists.
 No previous extension is automatically promoted.
 
 Go must be installed. Local sources need no repository or credentials.
-Remote packages use Go's existing module and authentication configuration.
+Remote packages use existing Go and Git credentials. With the default public
+proxy configuration, explicitly requested remote origins are resolved directly:
+the repository (or vanity host) is scoped out of public proxy and checksum
+services for that installation only. A configured custom proxy is preserved.
+No global Go settings are changed. Private repositories still require access
+credentials when the host requires them.
 The executable's Go metadata and SDK declaration supply the package, version,
 command and protocol; no additional manifest or catalog registration is needed.
 Use the path of the actual Go main package. Install only extensions you trust:
@@ -268,7 +273,7 @@ prunesh mcp-scan                         List MCP server tools, suggest passthro
 prunesh gain                             Token savings analytics
 prunesh plugin install <origin> [--replace]   Install a Go extension
 prunesh plugin uninstall <command>        Remove an extension
-prunesh plugin list                      List installed plugins (active marked)
+prunesh plugin list                      List installed extensions
 prunesh update [--check] [--yes]         Check for and install updates
 prunesh version                          Print version
 ```

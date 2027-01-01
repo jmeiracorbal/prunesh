@@ -14,7 +14,7 @@ import (
 
 func TestExplicitAssignment(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	db, err := pluginregistry.Open()
+	db, err := pluginregistry.OpenWrite()
 	if err != nil { t.Fatal(err) }
 	defer db.Close()
 	first := pluginregistry.Record{
@@ -240,7 +240,7 @@ func TestMigrationConsolidatesLegacyStack(t *testing.T) {
 	`)
 	raw.Close()
 	if err != nil { t.Fatal(err) }
-	db, err := pluginregistry.Open()
+	db, err := pluginregistry.OpenWrite()
 	if err != nil { t.Fatal(err) }
 	defer db.Close()
 	records, err := db.List()
@@ -248,4 +248,56 @@ func TestMigrationConsolidatesLegacyStack(t *testing.T) {
 	if err := db.Uninstall("date"); err != nil { t.Fatal(err) }
 	active, err := db.Active("date")
 	if err != nil || active != nil { t.Fatalf("legacy promotion: %+v, %v", active, err) }
+}
+
+func TestReadSessionCannotChangeAssignment(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	db,err:=pluginregistry.Open()
+	if err!=nil { t.Fatal(err) }
+	defer db.Close()
+	rec:=pluginregistry.Record{Module:"example.com/date",Version:"v1.0.0",Argv0:"date",Contract:"stdin/v2",BinaryPath:"/tmp/date",InstalledAt:time.Now()}
+	if err:=db.Activate(rec,false);err==nil { t.Fatal("read session accepted activation") }
+	if err:=db.Uninstall("date");err==nil { t.Fatal("read session accepted deletion") }
+	if err:=db.Collect();err==nil { t.Fatal("read session accepted collection") }
+}
+
+func TestLegacyArtifactsMigrateOnce(t *testing.T) {
+	home:=t.TempDir()
+	t.Setenv("HOME",home)
+	base:=filepath.Join(home,".prunesh")
+	legacy:=filepath.Join(base,"plugins")
+	activePath:=filepath.Join(legacy,"example","date","date")
+	stalePath:=filepath.Join(legacy,"old","date","date")
+	for _,path:=range []string{activePath,stalePath} {
+		if err:=os.MkdirAll(filepath.Dir(path),0700);err!=nil { t.Fatal(err) }
+		if err:=os.WriteFile(path,[]byte(path),0700);err!=nil { t.Fatal(err) }
+	}
+	if err:=os.MkdirAll(filepath.Join(legacy,"empty","nested"),0700);err!=nil { t.Fatal(err) }
+	raw,err:=sql.Open("sqlite",filepath.Join(base,"plugins.db"))
+	if err!=nil { t.Fatal(err) }
+	_,err=raw.Exec(`CREATE TABLE plugins (
+		id TEXT PRIMARY KEY, module TEXT NOT NULL, version TEXT NOT NULL,
+		argv0 TEXT NOT NULL, contract TEXT NOT NULL, binary_path TEXT NOT NULL,
+		manifest_path TEXT NOT NULL, installed_at INTEGER NOT NULL
+	)`)
+	if err==nil {
+		_,err=raw.Exec(`INSERT INTO plugins VALUES
+			('example/date','example.com/date','v1.0.0','date','stdin/v2',?,'/unused',2000),
+			('old/date','example.com/old','v1.0.0','date','stdin/v1',?,'/unused',1000)`,activePath,stalePath)
+	}
+	raw.Close()
+	if err!=nil { t.Fatal(err) }
+	var canonical string
+	for i:=0;i<2;i++ {
+		db,err:=pluginregistry.Open()
+		if err!=nil { t.Fatal(err) }
+		rec,err:=db.Active("date")
+		db.Close()
+		if err!=nil || rec==nil { t.Fatalf("migration: %+v %v",rec,err) }
+		if filepath.Dir(rec.BinaryPath)!=filepath.Join(base,"extensions") { t.Fatalf("legacy path retained: %s",rec.BinaryPath) }
+		if i==0 { canonical=rec.BinaryPath } else if rec.BinaryPath!=canonical { t.Fatal("migration is not idempotent") }
+		data,err:=os.ReadFile(canonical)
+		if err!=nil || string(data)!=activePath { t.Fatalf("artifact: %q %v",data,err) }
+		if _,err:=os.Stat(legacy);!os.IsNotExist(err) { t.Fatalf("legacy directory survives: %v",err) }
+	}
 }

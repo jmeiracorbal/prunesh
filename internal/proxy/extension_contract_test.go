@@ -68,7 +68,7 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
-			db, err := pluginregistry.Open()
+			db, err := pluginregistry.OpenWrite()
 			if err != nil { t.Fatal(err) }
 			err = db.Activate(pluginregistry.Record{
 				Module: "example/git", Version: "v1.0.0", Argv0: "git",
@@ -110,7 +110,7 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 
 func TestIncompatibleExtensionDoesNotFallBack(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	db, err := pluginregistry.Open()
+	db, err := pluginregistry.OpenWrite()
 	if err != nil { t.Fatal(err) }
 	err = db.Activate(pluginregistry.Record{
 		Module:"example/git", Version:"v0.1.0", Argv0:"git",

@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -43,38 +45,62 @@ type Record struct {
 	InstalledAt  time.Time
 }
 
-// DB manages the plugins database.
+// DB owns the registry connection and the filesystem lease for its lifetime.
 type DB struct {
 	db *sql.DB
+	lease *os.File
+	root string
+	writable bool
 }
 
-// Open opens or creates ~/.prunesh/plugins.db and applies pending migrations.
-func Open() (*DB, error) {
+// Open provides a shared read session. Schema and layout upgrades happen once
+// under the schema lock before any session can observe the new registry.
+func Open() (*DB, error) { return open(false) }
+
+// OpenWrite owns an exclusive mutation session and reconciles abandoned files.
+func OpenWrite() (*DB, error) { return open(true) }
+
+func open(write bool) (*DB, error) {
 	dir, err := storage.Dir()
-	if err != nil {
-		return nil, err
-	}
-	// Serialize only the short schema check, not command execution.
+	if err != nil { return nil, err }
+	lease, err := lockNamed(dir, "plugins.lock", write)
+	if err != nil { return nil, err }
+	store, err := openLocked(dir, lease, write)
+	if err != nil { return nil, errors.Join(err, lease.Close()) }
+	return store, nil
+}
+
+func openLocked(dir string, lease *os.File, write bool) (*DB, error) {
 	schema, err := lockNamed(dir, "plugins-schema.lock", true)
 	if err != nil { return nil, err }
 	defer schema.Close()
 	db, err := sql.Open("sqlite", filepath.Join(dir, "plugins.db"))
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
+	store := &DB{db:db, lease:lease, root:filepath.Join(dir,"extensions"), writable:write}
 	if err := applyMigrations(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("migrate plugins.db: %w", err)
+		return nil, errors.Join(fmt.Errorf("migrate plugins.db: %w", err), db.Close())
 	}
-	return &DB{db: db}, nil
+	if err := store.migrateLegacy(filepath.Join(dir,"plugins")); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate extension files: %w", err), db.Close())
+	}
+	if write {
+		if err := store.Collect(); err != nil { return nil, errors.Join(err, db.Close()) }
+	}
+	return store,nil
 }
 
-func (d *DB) Close() { d.db.Close() }
+func (d *DB) Close() error { return errors.Join(d.db.Close(), d.lease.Close()) }
+
+func (d *DB) requireWrite() error {
+	if !d.writable { return fmt.Errorf("extension registry requires a write session") }
+	return nil
+}
 
 // Activate atomically assigns a single extension to a command.
 // An existing extension may be updated from the same package; replacing another
-// package requires explicit authorization. Callers hold the exclusive store lock.
+// package requires explicit authorization.
 func (d *DB) Activate(rec Record, replace bool) error {
+	if err := d.requireWrite(); err != nil { return err }
 	if rec.Module == "" || rec.Version == "" || rec.Argv0 == "" || rec.Contract == "" || rec.BinaryPath == "" {
 		return fmt.Errorf("incomplete plugin record")
 	}
@@ -106,6 +132,7 @@ func (d *DB) Activate(rec Record, replace bool) error {
 
 // Uninstall removes the command's assignment without promoting another extension.
 func (d *DB) Uninstall(command string) error {
+	if err := d.requireWrite(); err != nil { return err }
 	if command == "" {
 		return fmt.Errorf("command is empty")
 	}

@@ -59,7 +59,9 @@ Use `prunesh plugin install ./local-package` or a versioned Go executable
 package. The SDK provides the command identity and protocol; the Go executable
 provides package and version metadata. No extra manifest is required.
 The registry assigns one extension per command. Publication and cleanup are
-serialized against external invocations using store locks.
+serialized against external invocations by registry-owned sessions. Legacy
+artifacts migrate once to the canonical extension store. Installation and
+uninstallation reconcile abandoned stages; list only reads assignments.
 
 ## Clean install validation
 
