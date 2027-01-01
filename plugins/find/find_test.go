@@ -44,3 +44,12 @@ func TestFilterEmptyUnchanged(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestFilterExtensionOrder(t *testing.T) {
+	m := &Module{}
+	raw := "./a.go\n./b.go\n./c.go\n./d.go\n./e.rs\n./f.rs\n./g.py\n./h.py\n"
+	out := testcontract.Output(t, m, nil, raw, 0)
+	if !strings.Contains(out, "ext: .go(4) .py(2) .rs(2)") {
+		t.Fatalf("unexpected extension order: %s", out)
+	}
+}

@@ -99,9 +99,9 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 		}
 		sort.Slice(exts, func(i, j int) bool {
 			if exts[i].n != exts[j].n {
-				return contract.FilterResult{Output: exts[i].n > exts[j].n}, nil
+				return exts[i].n > exts[j].n
 			}
-			return contract.FilterResult{Output: exts[i].ext < exts[j].ext}, nil
+			return exts[i].ext < exts[j].ext
 		})
 		sb.WriteByte('\n')
 		sb.WriteString("ext: ")
