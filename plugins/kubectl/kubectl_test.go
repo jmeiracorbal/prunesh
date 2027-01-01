@@ -13,12 +13,12 @@ func TestFormatsAndDiagnostics(t *testing.T) {
 		{[]string{"describe", "pod", "web"}, "Error:  access denied\n", 1},
 		{[]string{"logs", "--follow", "web"}, "line\n", 0},
 	} {
-		if got := m.FilterOutput(tc.args, tc.raw, tc.code); got != tc.raw {
+		if got := m.filterOutput(tc.args, tc.raw, tc.code); got != tc.raw {
 			t.Fatalf("changed protected output: %q", got)
 		}
 	}
 	raw := "Name:          web\nConditions:\n  Ready:       False\nEvents:\n  Warning      FailedScheduling\n"
-	got := m.FilterOutput([]string{"describe", "pod", "web"}, raw, 0)
+	got := m.filterOutput([]string{"describe", "pod", "web"}, raw, 0)
 	if len(got) >= len(raw) || !strings.Contains(got, "Ready: False") || !strings.Contains(got, "FailedScheduling") {
 		t.Fatalf("describe lost diagnostics or failed to compact: %q", got)
 	}

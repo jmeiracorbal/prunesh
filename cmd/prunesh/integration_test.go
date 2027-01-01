@@ -190,48 +190,38 @@ func TestIntegrationLs(t *testing.T) {
 	}
 }
 
-// datePluginSrc is a minimal stdin/v1 date plugin for integration tests.
-// It converts date output to ISO-8601 or unix timestamp depending on args.
+// datePluginSrc implements the public extension contract using actual date output.
 const datePluginSrc = `package main
 
 import (
-	"encoding/json"
+	"context"
+	"fmt"
 	"os"
-	"strconv"
-	"strings"
-	"time"
+
+	"github.com/prunesh/prunesh/contract"
 )
 
-func main() {
-	var req struct {
-		Operation string   ` + "`" + `json:"operation"` + "`" + `
-		Args      []string ` + "`" + `json:"args"` + "`" + `
-		Output    string   ` + "`" + `json:"output"` + "`" + `
-		ExitCode  int      ` + "`" + `json:"exit_code"` + "`" + `
+type module struct{}
+
+func (module) Name() string { return "date" }
+
+func (module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := req.Args
+	if len(args) == 0 {
+		args = []string{"-u", "+%Y-%m-%dT%H:%M:%SZ"}
 	}
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: req.Output}, nil
+}
+
+func main() {
+	if err := contract.Serve(context.Background(), module{}, os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	out := req.Output
-	if req.Operation == "filter_output" {
-		wantsTimestamp := false
-		for _, a := range req.Args {
-			if strings.Contains(a, "%s") {
-				wantsTimestamp = true
-				break
-			}
-		}
-		if wantsTimestamp {
-			out = strconv.FormatInt(time.Now().Unix(), 10)
-		} else {
-			out = time.Now().UTC().Format(time.RFC3339)
-		}
-	}
-	json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
-		"args":    req.Args,
-		"changed": false,
-		"output":  out,
-	})
 }
 `
 
@@ -254,7 +244,7 @@ func installTestDatePlugin(t *testing.T) string {
 	manifest := pluginmanifest.Manifest{
 		ID:       "prunesh/date",
 		Command:  "date",
-		Contract: "stdin/v1",
+		Contract: "stdin/v2",
 		Platforms: []string{
 			fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
 		},

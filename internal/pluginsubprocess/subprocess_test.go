@@ -1,79 +1,50 @@
 package pluginsubprocess_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/pluginsubprocess"
 )
 
-// compliantSrc is a minimal subprocess/v1 binary: handles both rewrite and filter_output.
 const compliantSrc = `package main
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"os"
+
+	"github.com/prunesh/prunesh/contract"
 )
 
-func main() {
-	var req struct {
-		Operation string   ` + "`" + `json:"operation"` + "`" + `
-		Args      []string ` + "`" + `json:"args"` + "`" + `
-		Output    string   ` + "`" + `json:"output"` + "`" + `
-		ExitCode  int      ` + "`" + `json:"exit_code"` + "`" + `
+type module struct{}
+
+func (module) Name() string { return "example" }
+
+func (module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	if len(req.Args) > 0 && req.Args[0] == "prepare-error" {
+		return contract.ExecutionPlan{}, errors.New("prepare rejected")
 	}
-	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: req.Args}, nil
+}
+
+func (module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	if req.Output == "filter-error" {
+		return contract.FilterResult{}, errors.New("filter rejected")
+	}
+	return contract.FilterResult{Output: req.Output}, nil
+}
+
+func main() {
+	if err := contract.Serve(context.Background(), module{}, os.Stdin, os.Stdout); err != nil {
 		os.Exit(1)
 	}
-	resp := map[string]interface{}{
-		"args":    req.Args,
-		"changed": false,
-		"output":  req.Output,
-	}
-	json.NewEncoder(os.Stdout).Encode(resp)
-}
-`
-
-// noOutputFieldSrc handles both operations but omits the "output" field in filter_output.
-const noOutputFieldSrc = `package main
-
-import (
-	"encoding/json"
-	"os"
-)
-
-func main() {
-	var req struct {
-		Operation string ` + "`" + `json:"operation"` + "`" + `
-	}
-	json.NewDecoder(os.Stdin).Decode(&req)
-	if req.Operation == "filter_output" {
-		os.Stdout.WriteString(` + "`" + `{"args":[],"changed":false}` + "`" + ` + "\n")
-	} else {
-		os.Stdout.WriteString(` + "`" + `{"args":[],"changed":false,"output":""}` + "`" + ` + "\n")
-	}
-}
-`
-
-// crashOnFilterSrc responds to rewrite but exits non-zero on filter_output.
-const crashOnFilterSrc = `package main
-
-import (
-	"encoding/json"
-	"os"
-)
-
-func main() {
-	var req struct {
-		Operation string ` + "`" + `json:"operation"` + "`" + `
-	}
-	json.NewDecoder(os.Stdin).Decode(&req)
-	if req.Operation == "filter_output" {
-		os.Exit(1)
-	}
-	os.Stdout.WriteString(` + "`" + `{"args":[],"changed":false,"output":""}` + "`" + ` + "\n")
 }
 `
 
@@ -92,32 +63,75 @@ func buildBinary(t *testing.T, src string) string {
 	return bin
 }
 
-func TestContractCheck_compliant(t *testing.T) {
+func TestContractAndExplicitErrors(t *testing.T) {
 	bin := buildBinary(t, compliantSrc)
-	if err := pluginsubprocess.ContractCheck(bin); err != nil {
-		t.Fatalf("expected no error, got: %v", err)
+	if err := pluginsubprocess.ContractCheck(bin, "example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pluginsubprocess.ContractCheck(bin, "other"); err == nil {
+		t.Fatal("mismatched command accepted")
+	}
+	m := pluginsubprocess.NewModule("example", bin)
+	ctx := context.Background()
+	if _, err := m.Prepare(ctx, contract.PrepareRequest{Args: []string{"prepare-error"}}); err == nil || !strings.Contains(err.Error(), "prepare rejected") {
+		t.Fatalf("expected prepare error, got %v", err)
+	}
+	if _, err := m.Filter(ctx, contract.FilterRequest{Output: "filter-error"}); err == nil || !strings.Contains(err.Error(), "filter rejected") {
+		t.Fatalf("expected filter error, got %v", err)
 	}
 }
 
-func TestContractCheck_missingOutputField(t *testing.T) {
-	bin := buildBinary(t, noOutputFieldSrc)
-	err := pluginsubprocess.ContractCheck(bin)
-	if err == nil {
-		t.Fatal("expected error for missing 'output' field, got nil")
+func TestContractCheckRejectsOldProtocol(t *testing.T) {
+	bin := buildBinary(t, `package main
+import "fmt"
+func main() { fmt.Println("{}") }
+`)
+	if err := pluginsubprocess.ContractCheck(bin, "example"); err == nil {
+		t.Fatal("old protocol accepted")
 	}
 }
 
-func TestContractCheck_crashOnFilterOutput(t *testing.T) {
-	bin := buildBinary(t, crashOnFilterSrc)
-	err := pluginsubprocess.ContractCheck(bin)
-	if err == nil {
-		t.Fatal("expected error when binary crashes on filter_output, got nil")
+func TestContractCheckRejectsMissingOutput(t *testing.T) {
+	bin := buildBinary(t, `package main
+import ("encoding/json"; "os")
+func main() {
+	var req map[string]json.RawMessage
+	json.NewDecoder(os.Stdin).Decode(&req)
+	res := map[string]any{"protocol":"stdin/v2"}
+	if _, ok := req["describe"]; ok {
+		res["description"] = map[string]string{"name":"example"}
+	} else if _, ok := req["prepare"]; ok {
+		res["plan"] = map[string]any{"mode":"capture", "args":[]string{"probe"}, "env":[]string{}}
+	} else {
+		res["result"] = map[string]any{}
+	}
+	json.NewEncoder(os.Stdout).Encode(res)
+}
+`)
+	if err := pluginsubprocess.ContractCheck(bin, "example"); err == nil {
+		t.Fatal("missing filter output accepted")
 	}
 }
 
-func TestContractCheck_emptyPath(t *testing.T) {
-	err := pluginsubprocess.ContractCheck("")
-	if err == nil {
-		t.Fatal("expected error for empty binary path")
+func TestContextCancellation(t *testing.T) {
+	bin := buildBinary(t, `package main
+import "time"
+func main() { time.Sleep(30*time.Second) }
+`)
+	m := pluginsubprocess.NewModule("example", bin)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := m.Prepare(ctx, contract.PrepareRequest{}); err == nil {
+		t.Fatal("expected cancelled call")
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("subprocess was not cancelled promptly")
+	}
+}
+
+func TestContractCheckEmptyPath(t *testing.T) {
+	if err := pluginsubprocess.ContractCheck("", "example"); err == nil {
+		t.Fatal("empty binary path accepted")
 	}
 }

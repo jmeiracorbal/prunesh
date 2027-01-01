@@ -2,10 +2,12 @@
 package ls
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -41,11 +43,11 @@ type Module struct{}
 
 func (m *Module) Name() string { return "ls" }
 
-func (m *Module) ExtraEnv(_ []string) []string {
+func (m *Module) extraEnv(_ []string) []string {
 	return []string{"LC_ALL=C"}
 }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) rewrite(args []string) ([]string, bool) {
 	for _, a := range args {
 		if a == "--help" {
 			return nil, false
@@ -58,20 +60,12 @@ func (m *Module) Rewrite(args []string) ([]string, bool) {
 	return out, true
 }
 
-func (m *Module) FilterOutput(args []string, output string, _ int) string {
+func (m *Module) filterOutput(args []string, output string, _ int) string {
 	showAll := wantsAll(args)
 	if isLongListing(output) {
 		return compactLong(output, showAll)
 	}
 	return compactNames(output, showAll)
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
 }
 
 func buildArgs(args []string) []string {
@@ -400,4 +394,16 @@ func extOf(name string) string {
 		return ""
 	}
 	return base[dot+1:]
+}
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if rewritten, changed := m.rewrite(args); changed {
+		args = rewritten
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args, Env: m.extraEnv(args)}, nil
+}
+
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }

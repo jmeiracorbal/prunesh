@@ -8,7 +8,7 @@ Compared against [rtk-ai/rtk](https://github.com/rtk-ai/rtk) `0.42.4` (`ba7a9ce`
 
 ## 1. Primary — PreToolUse rewrite (proxy)
 
-Today prunesh filters *after* the fact. `Module.Rewrite` exists and is never called. That is the design gap, not a missing command catalog.
+Today prunesh filters *after* the fact. the former rewrite method exists and is never called. That is the design gap, not a missing command catalog.
 
 ### Target flow
 
@@ -37,8 +37,8 @@ Claude never sees the rewrite. The agent calls `git status`; the hook replaces i
 |---|---|
 | Plugin | Registers `PreToolUse` (matcher `Bash`) in addition to `PostToolUse`. The plugin still configures Claude Code. |
 | Binary | Becomes a CLI proxy: `prunesh git status`, `prunesh ls`, `prunesh hook-pre`. It runs the real command. |
-| `Rewrite()` | Stops being dead code: injects flags (`git status --porcelain -b`, `go test -json`, `git log --pretty=…`). |
-| `FilterOutput` | Runs **inside** the proxy, on output prunesh just captured. |
+| Preparation | Stops being dead code: injects flags (`git status --porcelain -b`, `go test -json`, `git log --pretty=…`). |
+| Filtering | Runs **inside** the proxy, on output prunesh just captured. |
 | `PostToolUse` | Stays for `Read`, `mcp__*`, and later `Grep`/`Glob`. It is not the Bash path. |
 | Repo phases | Still two pieces: the plugin registers hooks; the binary filters and now also executes. They stay separate. |
 
@@ -128,172 +128,14 @@ Out of scope until the core and the runners cover a typical session: rtk TOML fi
 
 ---
 
-## 4. Filter plugins — namespaced filters (business logic)
+## 4. Extension architecture
 
-This is **not** the Claude Code plugin system and not any agent hook/marketplace. It is the domain model inside prunesh: who implements filtering for which shell command.
+Built-in and user-defined filters share the public `contract.Module` interface.
+The core owns target execution and metrics. The resolver is shared across the
+CLI, hooks and proxy; errors are explicit, and the old protocol is not supported.
 
-Today the registry collapses **command = filter** (`ls` → one `Module`). The target model separates **identity** from **what gets intercepted**.
-
-### Identity
-
-Every filter has a full name:
-
-```text
-author/<cmd>
-```
-
-Examples: `prunesh/ls`, `prunesh/git`, `prunesh/date`, `jmeiracorbal/ls`.
-
-- `author` — who owns the implementation.
-- `<cmd>` — the shell argv0 this filter is for (`ls`, `git`, `date`, …).
-
-Built-in filters ship as `prunesh/<cmd>` (compiled in). Third-party filters use the same naming rule.
-
-The agent still runs `ls`, `git status`, … PreToolUse still rewrites to `prunesh ls`, `prunesh git status`. The namespace never appears in the Bash command Claude sees.
-
-### Contract
-
-Each filter declares, at minimum:
-
-| Field | Meaning |
-|---|---|
-| `id` | Full name `author/<cmd>` (must match the naming rule) |
-| `command` | Shell command intercepted (argv0 basename), e.g. `ls` |
-
-Behavior matches today’s `Module`: `Rewrite`, `FilterOutput`, optional `ExtraEnv`. The core keeps ANSI strip, `never_worse`, and `gain`; filters do not bypass them.
-
-A filter owns the full surface of that command or passes through: if it cannot handle an invocation, `Rewrite` returns no change and prunesh runs the original argv unchanged.
-
-### Which filter is active
-
-Many filters may target the same shell command. Only one is **active** at a time:
-
-- **Active filter** = the **most recently installed** among all filters whose `command` field equals that argv0.
-
-On **install**, when another filter already targets the same command:
-
-- Abort with an error unless `--replace` is passed (same `id` upgrades always allowed).
-- With `--replace`, the newly installed filter becomes active; the previous filter stays installed but inactive.
-
-On **uninstall** (`prunesh plugin uninstall author/<cmd>` — full id only):
-
-- Remove that filter by `id`.
-- If **no filters remain** for that shell command → do not rewrite it in PreToolUse; pass through.
-- If **other filters remain** → active = most recent among the survivors (same rule as install).
-
-Listing installed filters and which one is active per command is part of this phase.
-
-### CLI (sketch)
-
-```text
-prunesh plugin install <path-or-package> [--replace]   # abort on command conflict unless --replace
-prunesh plugin uninstall prunesh/ls   # by full id only
-prunesh plugin list                        # all filters; mark active per command
-```
-
-Exact transport (Go package, manifest + subprocess, …) is an implementation detail. The rules above are not.
-
-### What this is not
-
-- Not a Claude Code plugin per filter.
-- Not rtk’s TOML rule engine.
-- Not auto-discovery from PATH or GitHub without an explicit `plugin install`.
-
-Third-party filters are installed into prunesh’s filter registry; they do not register agent hooks.
-
-Done when: native `prunesh/*` filters use the same registry; install/uninstall/list work; conflict and uninstall semantics above have tests; `hook-pre` resolves the active filter by shell command before rewrite.
-
-**Status (0.11.x beta):** registry, `plugin install|uninstall|list`, conflict/`--replace` semantics, active resolution, and subprocess transport are implemented. [prunesh/date](https://github.com/prunesh/date) is the first external-only filter and the reference template (`prunesh/<cmd>`). Remaining built-ins migrate gradually (see the Built-in migration roadmap below).
-
-### Built-in migration roadmap
-
-Each row is one external repository. One repo per shell argv0 (or a small group when they share the same implementation). Template: [prunesh/date](https://github.com/prunesh/date).
-
-**Per-filter steps:**
-
-1. Publish `github.com/prunesh/<cmd>` with `prunesh.toml` (`command`, `stdin/v1`, semver constraint).
-2. Users install it with `prunesh plugin install <module@version>`.
-3. External plugin shadows the built-in (active = most recent install).
-4. Remove the blank import from `cmd/prunesh/main.go` only when the command should require an external install (as with `date`).
-
-Until step 4, the built-in stays compiled in as fallback.
-
-#### Done
-
-| Repo | `command` | Built-in removed | Notes |
-|---|---|---|---|
-| [prunesh/date](https://github.com/prunesh/date) | `date` | yes | Reference template; install with `prunesh plugin install github.com/prunesh/date@v0.13.0` |
-
-#### Pending — high priority
-
-Frequent in agent sessions; mature built-in logic; good next targets after `date`.
-
-| Repo | `command` | Built-in module | Notes |
-|---|---|---|---|
-| `prunesh/ls` | `ls` | `modules/ls` | Very frequent; `-l` + grouping + noise dirs |
-| `prunesh/grep` | `grep` | `modules/grep` | High volume; injects `-nH`; grouping shared with `rg` |
-| `prunesh/find` | `find` | `modules/find` | High savings (~64% in bench); group by directory |
-| `prunesh/git` | `git` | `modules/git` | Largest module: status, log, diff, branch, show, push/pull/fetch/stash |
-
-**Recommended order for this tier:** `ls` → `grep` → `find` → `git` (leave `git` last within the tier — most subcommands and edge cases).
-
-#### Pending — medium priority
-
-Runners and tooling; logic is stable but less universal than core shell commands.
-
-| Repo | `command` | Built-in module | Notes |
-|---|---|---|---|
-| `prunesh/go` | `go` | `modules/go` | `test -json`, `build`, `vet` |
-| `prunesh/cargo` | `cargo` | `modules/cargo` | test/build/clippy/check; collapse `Compiling` |
-| `prunesh/pytest` | `pytest` | `modules/pytest` | failures + short traceback |
-| `prunesh/npm` | `npm` | `modules/npmtest` | test runners; strip ANSI |
-| `prunesh/pnpm` | `pnpm` | `modules/npmtest` | same filter family as `npm` |
-| `prunesh/npx` | `npx` | `modules/npmtest` | vitest/jest via npx |
-| `prunesh/docker` | `docker` | `modules/docker` | read-only: `ps`, `images`, `logs`, `compose ps/logs` |
-
-`python` / `python3` delegate to pytest when `-m pytest`; migrate with `prunesh/pytest` or a dedicated `prunesh/python` if the argv0 must be intercepted separately.
-
-#### Pending — low priority
-
-| Repo | `command` | Built-in module | Notes |
-|---|---|---|---|
-| `prunesh/rg` | `rg` | `modules/rg` | Grouping shared with `grep`; pipeline last-stage rewrite |
-| `prunesh/tree` | `tree` | `modules/tree` | entry count + capped listing |
-| `prunesh/cat` | `cat`, `head`, `tail` | `modules/readcmd` | one repo, three `command` values or three repos; reuses `read.FilterContent` |
-
-#### Not built-in migration
-
-These stay in the core or are separate tracks — do not confuse with `prunesh/*` shell filters:
-
-| Track | Item | Where |
-|---|---|---|
-| PostToolUse | native `Grep`, `Glob` | `hook-post`; agents do not run them through Bash |
-| PostToolUse | `Read`, MCP | already filtered |
-| Core | `gain` per `filter_id` | attribution by installed filter id |
-| Ecosystem (§3) | `ruff`, `tsc`, `eslint`/`biome`, `golangci-lint`, `gh`, `kubectl`, `curl` JSON | third-party filters **only if `gain` justifies it** |
-| Out of scope | rtk TOML (`helm`, `pulumi`, `terraform`, `dotnet`, `gradle`, `phpunit`, …) | not planned until typical session is covered |
-
-#### Summary
-
-- **Migrated:** 1 (`date`)
-- **Pending repos:** 12–15 (17 argv0 counting `cat`/`head`/`tail` and `npm`/`pnpm`/`npx` separately)
-- **Next filter to add:** `prunesh/ls`
-
----
-
-## Current vs target
-
-| | prunesh 0.11.x beta | Remaining |
-|---|---|---|
-| Agents | Claude Code plugin; Cursor / Codex hooks; OpenCode plugin | — |
-| Bash | `PreToolUse` rewrites registered commands to `prunesh …`; the binary runs and filters | — |
-| Filter identity | Namespaced `author/<cmd>`; active = most recent install; built-in fallback | Migrate remaining built-ins (see §4 migration roadmap) |
-| `Rewrite()` | Injects flags for `git status`, `git log`, `ls`, `grep`, `go test -json`, … | External `prunesh/*` repos per command |
-| `Read` / MCP | `PostToolUse` | native `Grep`/`Glob` |
-| `gain` | Every proxy execution | Per-filter attribution by `id` |
-| Commands | Built-ins: find, ls, git, grep, rg, cat/head/tail, tree, go, cargo, pytest, npm/pnpm/npx, docker; external: date | 12–15 external repos (§4 migration roadmap); native Grep/Glob |
-
-Filtering stays heuristic. No semantic compression.
+The extension system is independent of coding-agent marketplaces. Future work
+consolidates local Go installation and explicit per-command activation.
 
 ---
 
@@ -324,7 +166,7 @@ The git tag must match every version-bearing file (`cmd/prunesh/main.go`, plugin
 
 ## Future: alternative plugin protocols
 
-The current plugin protocol is subprocess/v1 — the core forks the plugin binary, sends a JSON request over stdin, and reads the JSON response from stdout. This is simple and works for stateless, low-frequency commands.
+The current plugin protocol is stdin/v2 — the core forks the plugin binary, sends a JSON request over stdin, and reads the JSON response from stdout. This is simple and works for stateless, low-frequency commands.
 
 Two alternatives are worth revisiting if requirements change:
 

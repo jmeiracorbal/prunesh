@@ -68,7 +68,10 @@ func RunPre(r io.Reader, w io.Writer, pruneshBin string, agent Agent) (bool, err
 		return false, nil
 	}
 
-	rewritten, changed := shell.Rewrite(cmd, pruneshBin)
+	rewritten, changed, err := shell.Rewrite(cmd, pruneshBin)
+	if err != nil {
+		return false, fmt.Errorf("resolve shell command: %w", err)
+	}
 	if !changed {
 		return false, nil
 	}

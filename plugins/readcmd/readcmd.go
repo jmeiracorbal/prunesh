@@ -2,8 +2,10 @@
 package readcmd
 
 import (
+	"context"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 	readmod "github.com/prunesh/prunesh/plugins/read"
 )
@@ -20,11 +22,7 @@ type Module struct {
 
 func (m *Module) Name() string { return m.name }
 
-func (m *Module) Rewrite(_ []string) ([]string, bool) {
-	return nil, false
-}
-
-func (m *Module) FilterOutput(args []string, output string, _ int) string {
+func (m *Module) filterOutput(args []string, output string, _ int) string {
 	if strings.TrimSpace(output) == "" {
 		return output
 	}
@@ -37,14 +35,6 @@ func (m *Module) FilterOutput(args []string, output string, _ int) string {
 		return output
 	}
 	return registry.NeverWorse(output, filtered)
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
 }
 
 func filePath(args []string) string {
@@ -67,4 +57,13 @@ func filePath(args []string) string {
 		return ""
 	}
 	return paths[0]
+}
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }

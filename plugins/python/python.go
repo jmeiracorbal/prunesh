@@ -2,9 +2,11 @@
 package python
 
 import (
+	"context"
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/pipfilter"
 	"github.com/prunesh/prunesh/internal/pytestfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -37,7 +39,7 @@ func invocation(args []string) (string, int) {
 	return "", 0
 }
 
-func (*Module) Captures(args []string) bool {
+func (*Module) captures(args []string) bool {
 	name, start := invocation(args)
 	switch name {
 	case "pip":
@@ -48,7 +50,7 @@ func (*Module) Captures(args []string) bool {
 	return false
 }
 
-func (*Module) Rewrite(args []string) ([]string, bool) {
+func (*Module) rewrite(args []string) ([]string, bool) {
 	name, start := invocation(args)
 	if name != "pip" {
 		return nil, false
@@ -60,8 +62,8 @@ func (*Module) Rewrite(args []string) ([]string, bool) {
 	return append(append([]string(nil), args[:start]...), rewritten...), true
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
-	if !m.Captures(args) {
+func (m *Module) filterOutput(args []string, output string, exitCode int) string {
+	if !m.captures(args) {
 		return output
 	}
 	name, start := invocation(args)
@@ -74,10 +76,22 @@ func (m *Module) FilterOutput(args []string, output string, exitCode int) string
 	return output
 }
 
-func (*Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (*Module) TokensAfter(output string) int { return registry.EstimateTokens(output) }
-
 func IsPytestInvocation(args []string) bool {
 	name, _ := invocation(args)
 	return name == "pytest"
+}
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	if rewritten, changed := m.rewrite(args); changed {
+		args = rewritten
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }

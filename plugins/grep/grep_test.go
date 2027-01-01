@@ -8,7 +8,7 @@ import (
 
 func TestRewriteInjectsNH(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"foo", "."})
+	got, ok := m.rewrite([]string{"foo", "."})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -19,7 +19,7 @@ func TestRewriteInjectsNH(t *testing.T) {
 
 func TestRewriteSkipsWhenPresent(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"-nH", "foo", "."})
+	_, ok := m.rewrite([]string{"-nH", "foo", "."})
 	if ok {
 		t.Fatal("already has -nH")
 	}
@@ -27,7 +27,7 @@ func TestRewriteSkipsWhenPresent(t *testing.T) {
 
 func TestRewriteSkipsCount(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"-c", "foo"})
+	_, ok := m.rewrite([]string{"-c", "foo"})
 	if ok {
 		t.Fatal("count mode must not rewrite")
 	}
@@ -42,7 +42,7 @@ func TestFilterGroupsLikeRg(t *testing.T) {
 		}
 	}
 	raw := sb.String()
-	out := m.FilterOutput(nil, raw, 0)
+	out := m.filterOutput(nil, raw, 0)
 	if out == raw {
 		t.Fatal("expected grouped output")
 	}

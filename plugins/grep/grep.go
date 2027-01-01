@@ -2,9 +2,11 @@
 package grep
 
 import (
+	"context"
 	"strings"
 
 	"github.com/prunesh/prunesh/internal/matchgroup"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -16,7 +18,7 @@ type Module struct{}
 
 func (m *Module) Name() string { return "grep" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) rewrite(args []string) ([]string, bool) {
 	if hasArg(args, "--help") {
 		return nil, false
 	}
@@ -39,16 +41,8 @@ func (m *Module) Rewrite(args []string) ([]string, bool) {
 	return append(extra, args...), true
 }
 
-func (m *Module) FilterOutput(_ []string, output string, _ int) string {
+func (m *Module) filterOutput(_ []string, output string, _ int) string {
 	return matchgroup.Format(output)
-}
-
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
-}
-
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
 }
 
 func hasArg(args []string, want string) bool {
@@ -72,4 +66,16 @@ func hasShortOrLong(args []string, short byte, long string) bool {
 		}
 	}
 	return false
+}
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if rewritten, changed := m.rewrite(args); changed {
+		args = rewritten
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }

@@ -3,10 +3,12 @@
 package git
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -30,7 +32,7 @@ type Module struct{}
 
 func (m *Module) Name() string { return "git" }
 
-func (m *Module) Rewrite(args []string) ([]string, bool) {
+func (m *Module) rewrite(args []string) ([]string, bool) {
 	globals, sub, rest, ok := splitGitArgs(args)
 	if !ok {
 		return nil, false
@@ -98,7 +100,7 @@ func rewriteLog(globals, rest []string) ([]string, bool) {
 	return out, true
 }
 
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string {
+func (m *Module) filterOutput(args []string, output string, exitCode int) string {
 	_, sub, rest, ok := splitGitArgs(args)
 	if !ok {
 		return output
@@ -625,10 +627,15 @@ func splitLogEntries(output string) []string {
 	return entries
 }
 
-func (m *Module) TokensBefore(output string) int {
-	return registry.EstimateTokens(output)
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if rewritten, changed := m.rewrite(args); changed {
+		args = rewritten
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) TokensAfter(filtered string) int {
-	return registry.EstimateTokens(filtered)
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }

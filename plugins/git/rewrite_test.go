@@ -9,7 +9,7 @@ import (
 
 func TestRewriteStatusInjectsPorcelain(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"status"})
+	got, ok := m.rewrite([]string{"status"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -21,7 +21,7 @@ func TestRewriteStatusInjectsPorcelain(t *testing.T) {
 
 func TestRewriteStatusKeepsGlobals(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"-C", "/tmp", "status"})
+	got, ok := m.rewrite([]string{"-C", "/tmp", "status"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -33,11 +33,11 @@ func TestRewriteStatusKeepsGlobals(t *testing.T) {
 
 func TestRewriteStatusSkipsExplicitFormat(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"status", "--porcelain"})
+	_, ok := m.rewrite([]string{"status", "--porcelain"})
 	if ok {
 		t.Fatal("user --porcelain must not be replaced")
 	}
-	_, ok = m.Rewrite([]string{"status", "--long"})
+	_, ok = m.rewrite([]string{"status", "--long"})
 	if ok {
 		t.Fatal("user --long must not be replaced")
 	}
@@ -45,7 +45,7 @@ func TestRewriteStatusSkipsExplicitFormat(t *testing.T) {
 
 func TestRewriteNonStatus(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"diff"})
+	_, ok := m.rewrite([]string{"diff"})
 	if ok {
 		t.Fatal("diff must not inject status flags")
 	}
@@ -53,7 +53,7 @@ func TestRewriteNonStatus(t *testing.T) {
 
 func TestRewriteLogInjectsPretty(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"log"})
+	got, ok := m.rewrite([]string{"log"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -65,7 +65,7 @@ func TestRewriteLogInjectsPretty(t *testing.T) {
 
 func TestRewriteLogHonorsUserFormatAndLimit(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"log", "--oneline", "-n", "20"})
+	_, ok := m.rewrite([]string{"log", "--oneline", "-n", "20"})
 	if ok {
 		t.Fatal("user format and limit must not be rewritten")
 	}
@@ -73,7 +73,7 @@ func TestRewriteLogHonorsUserFormatAndLimit(t *testing.T) {
 
 func TestRewriteLogInjectsLimitForOneline(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"log", "--oneline"})
+	got, ok := m.rewrite([]string{"log", "--oneline"})
 	if !ok {
 		t.Fatal("expected -50 when user passed format without limit")
 	}
@@ -95,7 +95,7 @@ func TestFilterLogDefaultCap(t *testing.T) {
 
 func TestRewriteIncompleteGlobal(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"-C"})
+	_, ok := m.rewrite([]string{"-C"})
 	if ok {
 		t.Fatal("incomplete -C must not rewrite")
 	}

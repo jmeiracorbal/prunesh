@@ -2,13 +2,16 @@
 package hook
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
+	"github.com/prunesh/prunesh/internal/resolver"
 	"github.com/prunesh/prunesh/internal/text"
 	readmod "github.com/prunesh/prunesh/plugins/read"
 )
@@ -144,7 +147,10 @@ func handleBash(input hookInput, w io.Writer, agent Agent) (bool, error) {
 		return false, nil
 	}
 
-	filtered, changed := filterBashOutput(bi.Command, resp.Stdout)
+	filtered, changed, err := filterBashOutput(bi.Command, resp.Stdout)
+	if err != nil {
+		return false, err
+	}
 	if !changed {
 		return false, nil
 	}
@@ -161,11 +167,11 @@ func responseBody(input hookInput, agent Agent) json.RawMessage {
 	}
 }
 
-func filterBashOutput(command, output string) (string, bool) {
+func filterBashOutput(command, output string) (string, bool, error) {
 	// Extract the base command (first word, strip path)
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
-		return output, false
+		return output, false, nil
 	}
 
 	base := fields[0]
@@ -173,18 +179,36 @@ func filterBashOutput(command, output string) (string, bool) {
 		base = base[idx+1:]
 	}
 	if base == "prunesh" {
-		return output, false
+		return output, false, nil
 	}
 
-	mod := registry.Get(base)
-	if mod == nil || !registry.Captures(mod, fields[1:]) {
-		return output, false
+	ctx := context.Background()
+	mod, err := resolver.Resolve(base)
+	if err != nil {
+		return "", false, err
 	}
-
-	stripped := text.StripANSI(output)
-	filtered := mod.FilterOutput(fields[1:], stripped, -1)
-	shown := registry.NeverWorse(output, filtered)
-	return shown, shown != output
+	if mod == nil {
+		return output, false, nil
+	}
+	req := contract.PrepareRequest{Args: fields[1:]}
+	plan, err := mod.Prepare(ctx, req)
+	if err == nil {
+		err = contract.ValidatePlan(req, plan)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if plan.Mode == contract.Inherit {
+		return output, false, nil
+	}
+	result, err := mod.Filter(ctx, contract.FilterRequest{
+		Args: req.Args, Output: text.StripANSI(output), ExitCode: -1,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	shown := registry.NeverWorse(output, result.Output)
+	return shown, shown != output, nil
 }
 
 // ── MCP handler ───────────────────────────────────────────────────────────────

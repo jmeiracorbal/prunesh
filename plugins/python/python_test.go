@@ -17,7 +17,7 @@ func TestIsPytestInvocation(t *testing.T) {
 func TestFilterOutputNonPytestPassthrough(t *testing.T) {
 	m := &Module{name: "python3"}
 	raw := "Hello from python\n"
-	out := m.FilterOutput([]string{"-c", "print('Hello from python')"}, raw, 0)
+	out := m.filterOutput([]string{"-c", "print('Hello from python')"}, raw, 0)
 	if out != raw {
 		t.Fatalf("got %q", out)
 	}
@@ -26,7 +26,7 @@ func TestFilterOutputNonPytestPassthrough(t *testing.T) {
 func TestFilterOutputPytestUsesFilter(t *testing.T) {
 	m := &Module{name: "python3"}
 	raw := "collected 1 items\n============================== 1 passed in 0.01s ==============================\n"
-	out := m.FilterOutput([]string{"-m", "pytest"}, raw, 0)
+	out := m.filterOutput([]string{"-m", "pytest"}, raw, 0)
 	if !strings.Contains(out, "1 passed in 0.01s") {
 		t.Fatalf("got %q", out)
 	}

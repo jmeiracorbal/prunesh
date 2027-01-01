@@ -12,7 +12,7 @@ import (
 
 func TestRewriteTestInjectsJSON(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"test", "./..."})
+	got, ok := m.rewrite([]string{"test", "./..."})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -24,7 +24,7 @@ func TestRewriteTestInjectsJSON(t *testing.T) {
 
 func TestRewriteTestKeepsGlobals(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"-C", "/tmp", "test", "./..."})
+	got, ok := m.rewrite([]string{"-C", "/tmp", "test", "./..."})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -36,7 +36,7 @@ func TestRewriteTestKeepsGlobals(t *testing.T) {
 
 func TestRewriteTestSkipsJSON(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"test", "-json", "./..."})
+	_, ok := m.rewrite([]string{"test", "-json", "./..."})
 	if ok {
 		t.Fatal("user -json must not be rewritten")
 	}
@@ -44,11 +44,11 @@ func TestRewriteTestSkipsJSON(t *testing.T) {
 
 func TestRewriteTestSkipsBench(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"test", "-bench=.", "./..."})
+	_, ok := m.rewrite([]string{"test", "-bench=.", "./..."})
 	if ok {
 		t.Fatal("bench must not inject -json")
 	}
-	_, ok = m.Rewrite([]string{"test", "-bench", "."})
+	_, ok = m.rewrite([]string{"test", "-bench", "."})
 	if ok {
 		t.Fatal("-bench must not inject -json")
 	}
@@ -56,7 +56,7 @@ func TestRewriteTestSkipsBench(t *testing.T) {
 
 func TestRewriteNonTest(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"build", "./..."})
+	_, ok := m.rewrite([]string{"build", "./..."})
 	if ok {
 		t.Fatal("build must not inject -json")
 	}
@@ -73,7 +73,7 @@ func TestFilterTestJSONManyOkOneFail(t *testing.T) {
 	writeEvent(&sb, testEvent{Action: "fail", Package: "example.com/fail", Elapsed: 0.002})
 
 	m := &Module{}
-	out := m.FilterOutput([]string{"test", "./..."}, sb.String(), 1)
+	out := m.filterOutput([]string{"test", "./..."}, sb.String(), 1)
 	if !strings.Contains(out, "40 packages ok") {
 		t.Fatalf("expected ok count, got %q", out)
 	}
@@ -100,7 +100,7 @@ func TestFilterTestClassicManyOkOneFail(t *testing.T) {
 	sb.WriteString("FAIL\texample.com/fail\t0.002s\n")
 
 	m := &Module{}
-	out := m.FilterOutput([]string{"test", "./..."}, sb.String(), 1)
+	out := m.filterOutput([]string{"test", "./..."}, sb.String(), 1)
 	if !strings.Contains(out, "40 packages ok") {
 		t.Fatalf("expected ok count, got %q", out)
 	}
@@ -111,11 +111,11 @@ func TestFilterTestClassicManyOkOneFail(t *testing.T) {
 
 func TestFilterBuildVetSuccess(t *testing.T) {
 	m := &Module{}
-	out := m.FilterOutput([]string{"build", "./..."}, "", 0)
+	out := m.filterOutput([]string{"build", "./..."}, "", 0)
 	if out != "ok\n" {
 		t.Fatalf("got %q", out)
 	}
-	out = m.FilterOutput([]string{"vet", "./..."}, "", 0)
+	out = m.filterOutput([]string{"vet", "./..."}, "", 0)
 	if out != "ok\n" {
 		t.Fatalf("got %q", out)
 	}
@@ -124,7 +124,7 @@ func TestFilterBuildVetSuccess(t *testing.T) {
 func TestFilterBuildFailurePassthrough(t *testing.T) {
 	raw := "# example.com/fail\n./main.go:1:1: syntax error\n"
 	m := &Module{}
-	out := m.FilterOutput([]string{"build", "./..."}, raw, 1)
+	out := m.filterOutput([]string{"build", "./..."}, raw, 1)
 	if !strings.Contains(out, "syntax error") {
 		t.Fatalf("got %q", out)
 	}

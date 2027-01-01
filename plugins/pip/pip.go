@@ -2,7 +2,9 @@
 package pip
 
 import (
+	"context"
 	"github.com/prunesh/prunesh/internal/pipfilter"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -14,10 +16,23 @@ func init() {
 type Module struct{ name string }
 
 func (m *Module) Name() string { return m.name }
-func (*Module) Captures(args []string) bool { return pipfilter.Captures(args) }
-func (*Module) Rewrite(args []string) ([]string, bool) { return pipfilter.Rewrite(args) }
-func (*Module) FilterOutput(args []string, output string, exitCode int) string {
+func (*Module) captures(args []string) bool { return pipfilter.Captures(args) }
+func (*Module) rewrite(args []string) ([]string, bool) { return pipfilter.Rewrite(args) }
+func (*Module) filterOutput(args []string, output string, exitCode int) string {
 	return pipfilter.FilterOutput(args, output, exitCode)
 }
-func (*Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (*Module) TokensAfter(output string) int { return registry.EstimateTokens(output) }
+
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	if !m.captures(args) {
+		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
+	}
+	if rewritten, changed := m.rewrite(args); changed {
+		args = rewritten
+	}
+	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+}
+
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
+}

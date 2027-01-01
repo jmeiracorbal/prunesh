@@ -37,16 +37,16 @@ Avoid: intelligent compression, semantic optimization, smart deduplication.
 
 ## Plugin infrastructure
 
-External plugins are binaries that speak the `stdin/v1` JSON protocol on stdin/stdout. The infrastructure lives in `internal/`:
+External plugins are binaries that speak the `stdin/v2` JSON protocol on stdin/stdout. The infrastructure lives in `internal/`:
 
 | Package | Role |
 |---|---|
 | `pluginregistry` | SQLite DB (`~/.prunesh/plugins.db`) — tracks installed plugins |
-| `pluginsubprocess` | Adapts an external binary to `registry.Module` via stdin/v1 |
+| `pluginsubprocess` | Adapts an external binary to `contract.Module` via stdin/v2 |
 | `plugininstall` | Downloads, validates, and installs plugin binaries |
 | `pluginmanifest` | Parses and validates `prunesh.toml` plugin manifests |
 
-Built-in plugins in `plugins/` are compiled into the binary and registered via `init()`. External plugins use the subprocess adapter. Both implement `registry.Module` — the proxy treats them identically.
+Built-in plugins in `plugins/` are compiled into the binary and registered via `init()`. External plugins use the subprocess adapter. Both implement `contract.Module` — the proxy treats them identically.
 
 ### Plugin naming
 
@@ -56,30 +56,14 @@ author/<cmd>
 
 `author` is the GitHub org or username. `<cmd>` is the shell argv0 intercepted. For official plugins: `prunesh/date`, `prunesh/ls`, etc. Third-party authors use their own prefix.
 
-### stdin/v1 protocol
+### Public extension protocol
 
-Request (core → plugin binary):
-
-```json
-{
-  "operation": "rewrite" | "filter_output",
-  "args": ["..."],
-  "output": "...",
-  "exit_code": 0
-}
-```
-
-Response (plugin binary → core):
-
-```json
-{
-  "args": ["..."],
-  "changed": true,
-  "output": "..."
-}
-```
-
-`changed: false` short-circuits processing — the original value passes through unchanged. `exit_code` is -1 when unknown (native tool post-hook).
+Modules implement `contract.Module`: `Name`, `Prepare`, and `Filter`.
+The execution plan requires an explicit capture or inherit mode, final
+arguments and optional child environment. The core validates the plan and
+executes the target command once. The SDK's `contract.Serve` implements
+`stdin/v2`, with describe, prepare and filter operations, and explicit errors.
+The resolver is shared by CLI, proxy and hooks.
 
 ### prunesh.toml manifest
 
@@ -89,14 +73,14 @@ Every plugin ships a `prunesh.toml` at the repo root:
 id = "author/<cmd>"
 command = "<argv0>"
 platforms = ["linux/amd64", "darwin/arm64"]
-contract = "stdin/v1"
+contract = "stdin/v2"
 
 [prunesh-core-version]
 version = "0.11.0"
 constraint = "min"  # "min" = running prunesh >= version, "exact" = must match
 ```
 
-`contract` must be `stdin/v1`. `constraint` is `"min"` (running prunesh >= version) or `"exact"` (must match). On install, the core validates the manifest and runs a contract check (sends `rewrite` and `filter_output` probes and expects valid JSON back) before writing anything to the registry.
+`contract` must be `stdin/v2`. `constraint` is `"min"` (running prunesh >= version) or `"exact"` (must match). On install, the core validates the manifest and runs a contract check (validates command identity and the `describe`, `prepare`, and `filter` operations) before writing anything to the registry.
 
 ## Clean install validation
 

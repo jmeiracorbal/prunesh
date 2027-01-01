@@ -2,11 +2,12 @@
 package shell
 
 import (
+	"context"
 	"strings"
 	"unicode"
 
-	"github.com/prunesh/prunesh/internal/pluginregistry"
-	"github.com/prunesh/prunesh/internal/registry"
+	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/resolver"
 )
 
 type tokenKind int
@@ -27,17 +28,17 @@ type token struct {
 
 // Rewrite inserts pruneshBin before a registered command.
 // pruneshBin must be non-empty; the caller supplies it.
-func Rewrite(cmd, pruneshBin string) (string, bool) {
+func Rewrite(cmd, pruneshBin string) (string, bool, error) {
 	if pruneshBin == "" {
-		return "", false
+		return "", false, nil
 	}
 	if strings.Contains(cmd, "<<") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
-		return "", false
+		return "", false, nil
 	}
 
 	toks, ok := tokenize(cmd)
 	if !ok || len(toks) == 0 {
-		return "", false
+		return "", false, nil
 	}
 
 	clauses := splitClauses(toks)
@@ -47,7 +48,10 @@ func Rewrite(cmd, pruneshBin string) (string, bool) {
 		if i > 0 {
 			out = append(out, cl.sep)
 		}
-		rw, did := rewriteClause(cl.toks, pruneshBin)
+		rw, did, err := rewriteClause(cl.toks, pruneshBin)
+		if err != nil {
+			return "", false, err
+		}
 		if did {
 			changed = true
 			out = append(out, rw...)
@@ -56,9 +60,9 @@ func Rewrite(cmd, pruneshBin string) (string, bool) {
 		}
 	}
 	if !changed {
-		return "", false
+		return "", false, nil
 	}
-	return join(out), true
+	return join(out), true, nil
 }
 
 type clause struct {
@@ -98,10 +102,10 @@ func splitClauses(toks []token) []clause {
 	return clauses
 }
 
-func rewriteClause(toks []token, pruneshBin string) ([]token, bool) {
+func rewriteClause(toks []token, pruneshBin string) ([]token, bool, error) {
 	stages, seps := splitPipeline(toks)
 	if len(stages) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 	if len(stages) == 1 {
 		return rewriteSimple(stages[0], pruneshBin)
@@ -110,11 +114,14 @@ func rewriteClause(toks []token, pruneshBin string) ([]token, bool) {
 	last := stages[len(stages)-1]
 	name := commandName(last)
 	if name != "grep" && name != "rg" {
-		return nil, false
+		return nil, false, nil
 	}
-	rw, ok := rewriteSimple(last, pruneshBin)
+	rw, ok, err := rewriteSimple(last, pruneshBin)
+	if err != nil {
+		return nil, false, err
+	}
 	if !ok {
-		return nil, false
+		return nil, false, nil
 	}
 	var out []token
 	for i, st := range stages {
@@ -127,7 +134,7 @@ func rewriteClause(toks []token, pruneshBin string) ([]token, bool) {
 			out = append(out, st...)
 		}
 	}
-	return out, true
+	return out, true, nil
 }
 
 func splitPipeline(toks []token) (stages [][]token, seps []token) {
@@ -145,10 +152,10 @@ func splitPipeline(toks []token) (stages [][]token, seps []token) {
 	return stages, seps
 }
 
-func rewriteSimple(toks []token, pruneshBin string) ([]token, bool) {
+func rewriteSimple(toks []token, pruneshBin string) ([]token, bool, error) {
 	words := wordVals(toks)
 	if len(words) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 
 	i := 0
@@ -161,19 +168,30 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool) {
 		break
 	}
 	if i >= len(words) {
-		return nil, false
+		return nil, false, nil
 	}
 
 	base := basename(words[i])
 	if base == "prunesh" {
-		return nil, false
+		return nil, false, nil
 	}
-	if mod := registry.Get(base); mod != nil {
-		if !registry.Captures(mod, words[i+1:]) {
-			return nil, false
-		}
-	} else if !pluginregistry.HasActive(base) {
-		return nil, false
+	mod, err := resolver.Resolve(base)
+	if err != nil {
+		return nil, false, err
+	}
+	if mod == nil {
+		return nil, false, nil
+	}
+	req := contract.PrepareRequest{Args: words[i+1:]}
+	plan, err := mod.Prepare(context.Background(), req)
+	if err == nil {
+		err = contract.ValidatePlan(req, plan)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if plan.Mode == contract.Inherit {
+		return nil, false, nil
 	}
 
 	out := make([]token, 0, len(toks)+2)
@@ -192,7 +210,7 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool) {
 		out = append(out, t)
 		wi++
 	}
-	return out, true
+	return out, true, nil
 }
 
 func commandName(toks []token) string {

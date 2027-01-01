@@ -166,10 +166,10 @@ All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and pa
 
 ## Plugins
 
-Discover and install external plugins from the [prunesh plugins catalog](https://prunesh.github.io/prunesh/plugins/).
+Install external plugins by Go module reference.
 
 ```bash
-# Install latest from the marketplace
+# Install a versioned module
 prunesh plugin install github.com/prunesh/prunesh-date@v0.3.0
 
 # Install with replace (when another plugin already handles the same command)
@@ -181,8 +181,6 @@ prunesh plugin uninstall prunesh/date
 
 | Command | Description |
 |---|---|
-| `plugin install <id>` | Latest version from the marketplace |
-| `plugin install <id@version>` | Pinned version from the marketplace |
 | `plugin install <module@version>` | Direct Go module install (requires full path e.g. `github.com/…`) |
 | `plugin install … --replace` | Required when another plugin is already active for the same command |
 | `plugin list` | List installed plugins; marks the active one per command |
@@ -192,38 +190,57 @@ prunesh plugin uninstall prunesh/date
 
 Uninstalling the active plugin promotes the most recently installed survivor, or falls back to the built-in module when one exists.
 
-### Writing a plugin
+### Writing an extension
 
-External plugins use contract `stdin/v1`: prunesh runs the plugin binary and exchanges JSON on stdin/stdout. Any language works as long as the binary implements the protocol.
+Implement the public `contract.Module` interface and call `contract.Serve`.
+The SDK implements the versioned JSON transport; do not write protocol messages
+by hand. Extensions must never execute the target command or derive output from
+anything other than the actual command result.
 
-To share a plugin, publish a GitHub release with the binary and a `prunesh.toml` manifest. Users install it directly with `prunesh plugin install github.com/<user>/<repo>@<version>`.
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+
+    "github.com/prunesh/prunesh/contract"
+)
+
+type example struct{}
+
+func (example) Name() string { return "mycommand" }
+
+func (example) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+    return contract.ExecutionPlan{Mode: contract.Capture, Args: req.Args}, nil
+}
+
+func (example) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+    return contract.FilterResult{Output: req.Output}, nil
+}
+
+func main() {
+    if err := contract.Serve(context.Background(), example{}, os.Stdin, os.Stdout); err != nil {
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
+    }
+}
+```
+
+`Prepare` explicitly chooses `Capture` or `Inherit`. Inherit mode preserves the
+original arguments and environment and does not invoke Filter in the proxy.
+A failed preparation prevents execution. A failed filter reports an error
+without retrying the command or selecting another extension. Builtins use the
+same interface and the core owns metrics.
+
+The extension protocol is `stdin/v2`. Previous `stdin/v1` extensions must be
+updated and reinstalled; they are not silently replaced by a builtin.
 
 ## Adding a built-in module
 
-1. Create `plugins/mycommand/mycommand.go`
-2. Implement the `Module` interface
-3. Register at `init()` time
-4. Import in `cmd/prunesh/main.go`
-
-```go
-package mycommand
-
-import "github.com/prunesh/prunesh/internal/registry"
-
-func init() { registry.Register(&Module{}) }
-
-type Module struct{}
-
-func (m *Module) Name() string { return "mycommand" }
-func (m *Module) Rewrite(args []string) ([]string, bool) { return nil, false }
-func (m *Module) FilterOutput(args []string, output string, exitCode int) string { return output }
-func (m *Module) TokensBefore(output string) int { return registry.EstimateTokens(output) }
-func (m *Module) TokensAfter(filtered string) int { return registry.EstimateTokens(filtered) }
-```
-
-```go
-_ "github.com/prunesh/prunesh/plugins/mycommand"
-```
+Implement the same public interface, register it in `internal/registry` at
+initialization, and import the implementation in `cmd/prunesh/main.go`.
 
 ## MCP passthrough
 
@@ -252,8 +269,6 @@ prunesh json-merge <file>                Deep-merge JSON from stdin into an agen
 prunesh <module> [args...]               Proxy: run a registered command through prunesh
 prunesh mcp-scan                         List MCP server tools, suggest passthrough prefixes
 prunesh gain                             Token savings analytics
-prunesh plugin install <id>                   Install latest plugin from the marketplace
-prunesh plugin install <id@version>           Install pinned version from the marketplace
 prunesh plugin install <mod@ver> [--replace]  Install directly from a Go module
 prunesh plugin uninstall <id>            Remove an installed plugin by full id
 prunesh plugin list                      List installed plugins (active marked)
@@ -264,16 +279,18 @@ prunesh version                          Print version
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/architecture.png" alt="registry.Module implemented by built-in and marketplace plugins, resolved by proxy.Run" width="720">
+  <img src="docs/assets/architecture.svg" alt="Shared public module contract and single command executor" width="720">
 </p>
 
-Built-in modules and marketplace plugins implement the same `registry.Module` interface. `proxy.Run` prefers an active marketplace plugin from `plugins.db`, otherwise falls back to the built-in registry — same code path either way.
+Built-in and external modules implement `contract.Module`. Hooks and proxy resolve the same active module through `internal/resolver`. The core validates the execution plan, executes the target at most once, filters the captured output and computes the metrics.
 
 ```text
 prunesh/
 ├── cmd/prunesh/              # binary entry point
+├── contract/               # public module contract and protocol SDK
 ├── internal/
-│   ├── registry/           # Module interface + Register() + EstimateTokens()
+│   ├── registry/           # builtin registration and token estimates
+│   ├── resolver/           # shared module resolution
 │   ├── matchgroup/         # shared grep/rg grouping
 │   ├── shell/              # shell command rewrite
 │   ├── proxy/              # execute + filter + gain
@@ -284,7 +301,7 @@ prunesh/
 │   ├── storage/            # resolves ~/.prunesh data directory
 │   ├── updatecheck/        # periodic update detection and notice
 │   ├── pluginregistry/     # SQLite DB for installed plugins
-│   ├── pluginsubprocess/   # stdin/v1 protocol adapter
+│   ├── pluginsubprocess/   # stdin/v2 protocol transport
 │   ├── plugininstall/      # download, validate, install plugin binaries
 │   └── pluginmanifest/     # prunesh.toml manifest parsing and validation
 ├── plugins/                # built-in modules (compiled into the binary)
@@ -295,7 +312,7 @@ prunesh/
     └── opencode/           # OpenCode plugin
 ```
 
-The `registry` package is the only shared dependency between modules. Modules never import each other.
+Command modules share the public contract and internal filtering utilities.
 
 ## Design principles
 

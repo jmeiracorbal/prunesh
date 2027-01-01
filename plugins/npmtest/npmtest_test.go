@@ -76,7 +76,7 @@ func TestIsNpxTest(t *testing.T) {
 func TestNpmPassthroughNonTest(t *testing.T) {
 	m := &npmModule{}
 	raw := "added 1 package\n"
-	out := m.FilterOutput([]string{"install", "lodash"}, raw, 0)
+	out := m.filterOutput([]string{"install", "lodash"}, raw, 0)
 	if out != raw {
 		t.Fatalf("got %q", out)
 	}

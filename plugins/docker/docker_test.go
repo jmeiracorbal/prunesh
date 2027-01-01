@@ -41,7 +41,7 @@ func TestFilterLogsCap(t *testing.T) {
 		sb.WriteString("log line\n")
 	}
 	m := &Module{}
-	out := m.FilterOutput([]string{"logs", "web"}, sb.String(), 0)
+	out := m.filterOutput([]string{"logs", "web"}, sb.String(), 0)
 	if !strings.Contains(out, "earlier lines omitted") {
 		t.Fatalf("got %q", out)
 	}
@@ -55,7 +55,7 @@ func TestFilterComposePS(t *testing.T) {
 	raw := `NAME                IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
 proj-web-1          nginx     ...       web       1h ago    Up 1h     0.0.0.0:80->80/tcp
 `
-	out := m.FilterOutput([]string{"compose", "ps"}, raw, 0)
+	out := m.filterOutput([]string{"compose", "ps"}, raw, 0)
 	if out == raw && !strings.Contains(out, "truncated") {
 		// compose ps table may use NAME column; at minimum should not error
 		if !strings.Contains(out, "proj-web-1") && !strings.Contains(out, "NAME") {
@@ -67,7 +67,7 @@ proj-web-1          nginx     ...       web       1h ago    Up 1h     0.0.0.0:80
 func TestDockerRunPassthrough(t *testing.T) {
 	m := &Module{}
 	raw := "container started\n"
-	out := m.FilterOutput([]string{"run", "nginx"}, raw, 0)
+	out := m.filterOutput([]string{"run", "nginx"}, raw, 0)
 	if out != raw {
 		t.Fatalf("docker run must pass through, got %q", out)
 	}

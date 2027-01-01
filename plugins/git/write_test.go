@@ -53,7 +53,7 @@ func TestFilterBranchCap(t *testing.T) {
 
 func TestRewritePushQuiet(t *testing.T) {
 	m := &Module{}
-	got, ok := m.Rewrite([]string{"push"})
+	got, ok := m.rewrite([]string{"push"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -64,7 +64,7 @@ func TestRewritePushQuiet(t *testing.T) {
 
 func TestRewritePushVerboseSkipped(t *testing.T) {
 	m := &Module{}
-	_, ok := m.Rewrite([]string{"push", "-v"})
+	_, ok := m.rewrite([]string{"push", "-v"})
 	if ok {
 		t.Fatal("verbose push must not inject -q")
 	}
