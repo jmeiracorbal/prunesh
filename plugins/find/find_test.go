@@ -1,6 +1,7 @@
 package find
 
 import (
+	"github.com/prunesh/prunesh/internal/testcontract"
 	"fmt"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ func TestFilterGroupsByDirectory(t *testing.T) {
 		fmt.Fprintf(&sb, "./src/module_%02d/util.go\n", i)
 	}
 	raw := sb.String()
-	out := m.filterOutput(nil, raw, 0)
+	out := testcontract.Output(t, m, nil, raw, 0)
 	if out == raw {
 		t.Fatal("expected grouped output")
 	}
@@ -32,14 +33,14 @@ func TestFilterGroupsByDirectory(t *testing.T) {
 func TestFilterSmallUnchanged(t *testing.T) {
 	m := &Module{}
 	raw := "./main.go\n./go.mod\n"
-	if got := m.filterOutput(nil, raw, 0); got != raw {
+	if got := testcontract.Output(t, m, nil, raw, 0); got != raw {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestFilterEmptyUnchanged(t *testing.T) {
 	m := &Module{}
-	if got := m.filterOutput(nil, "", 0); got != "" {
+	if got := testcontract.Output(t, m, nil, "", 0); got != "" {
 		t.Fatalf("got %q", got)
 	}
 }

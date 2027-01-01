@@ -83,17 +83,17 @@ func main() {
 		agent, err := parseAgentFlag(os.Args[2:])
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 		bin, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 		_, err = hook.RunPre(os.Stdin, os.Stdout, bin, agent)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh hook-pre: %v\n", err)
-			os.Exit(1)
+			os.Exit(2)
 		}
 
 	case "hook-post":

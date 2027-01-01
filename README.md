@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://prunesh.github.io/prunesh">Website</a> ·
-  <a href="https://prunesh.github.io/prunesh/plugins/">Plugins</a> ·
+  <a href="https://github.com/jmeiracorbal/prunesh#writing-an-extension">Extensions</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#benchmark">Benchmark</a> ·
@@ -71,7 +71,7 @@ Then restart the agent. Hooks register automatically — prunesh intercepts comm
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/how-it-works.png" alt="Agent command rewritten by hook-pre to prunesh, filtered by the proxy, then returned with fewer tokens" width="720">
+  <img src="docs/assets/how-it-works.svg" alt="Agent command rewritten by hook-pre to prunesh, filtered by the proxy, then returned with fewer tokens" width="720">
 </p>
 
 Two parts:
@@ -229,7 +229,7 @@ func main() {
 ```
 
 `Prepare` explicitly chooses `Capture` or `Inherit`. Inherit mode preserves the
-original arguments and environment and does not invoke Filter in the proxy.
+original arguments and environment, inherits streams, and does not invoke Filter.
 A failed preparation prevents execution. A failed filter reports an error
 without retrying the command or selecting another extension. Builtins use the
 same interface and the core owns metrics.
@@ -282,7 +282,7 @@ prunesh version                          Print version
   <img src="docs/assets/architecture.svg" alt="Shared public module contract and single command executor" width="720">
 </p>
 
-Built-in and external modules implement `contract.Module`. Hooks and proxy resolve the same active module through `internal/resolver`. The core validates the execution plan, executes the target at most once, filters the captured output and computes the metrics.
+Built-in and external modules implement `contract.Module`. Hooks route registered commands to the proxy through `internal/resolver`. Only the proxy prepares and filters shell invocations; PostToolUse is limited to Read and MCP. The core validates the execution plan, executes the target at most once, filters the captured output and computes the metrics.
 
 ```text
 prunesh/

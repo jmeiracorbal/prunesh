@@ -99,7 +99,7 @@ func TestRewriteUnregistered(t *testing.T) {
 	}
 }
 
-func TestRewriteAlreadyGtkai(t *testing.T) {
+func TestRewriteAlreadyPrunesh(t *testing.T) {
 	_, ok := rewriteForTest(t, "prunesh git status", "prunesh")
 	if ok {
 		t.Fatal("already-proxied command should not be rewritten")
@@ -160,31 +160,31 @@ func TestRewriteRegisteredModules(t *testing.T) {
 	}
 }
 
-func TestBuiltinCapturePolicy(t *testing.T) {
+func TestRegisteredCommandsRoutedToProxy(t *testing.T) {
 	for _, tc := range []struct {
 		command string
 		want bool
 	}{
 		{"docker pull nginx", true},
-		{"docker logs --follow web", false},
-		{"docker exec -it web sh", false},
-		{"docker ps --format json", false},
+		{"docker logs --follow web", true},
+		{"docker exec -it web sh", true},
+		{"docker ps --format json", true},
 		{"kubectl -n default get pods", true},
-		{"kubectl get pods -ojson", false},
-		{"kubectl logs -f web", false},
-		{"kubectl exec -it web -- sh", false},
+		{"kubectl get pods -ojson", true},
+		{"kubectl logs -f web", true},
+		{"kubectl exec -it web -- sh", true},
 		{"gh -R owner/repo pr list", true},
-		{"gh pr checks --watch", false},
-		{"gh pr list --json number", false},
-		{"gh run view --log-failed", false},
+		{"gh pr checks --watch", true},
+		{"gh pr list --json number", true},
+		{"gh run view --log-failed", true},
 		{"pip install requests", true},
-		{"pip uninstall requests", false},
-		{"pip list --format=json", false},
+		{"pip uninstall requests", true},
+		{"pip list --format=json", true},
 		{"python -m pip install requests", true},
-		{"python app.py -m pip", false},
+		{"python app.py -m pip", true},
 		{"npm ci", true},
-		{"npm audit --json", false},
-		{"npm test -- --watch", false},
+		{"npm audit --json", true},
+		{"npm test -- --watch", true},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			got, ok := rewriteForTest(t, tc.command, "prunesh")

@@ -44,28 +44,31 @@ func (m *Module) captures(args []string) bool {
 	return false
 }
 
-func (m *Module) filterOutput(args []string, output string, exitCode int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	if exitCode != 0 || !m.captures(args) {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	sub, _ := dockerCommand(args)
 	switch sub {
 	case "ps":
-		return filterPS(output)
+		return contract.FilterResult{Output: filterPS(output)}, nil
 	case "images":
-		return filterImages(output)
+		return contract.FilterResult{Output: filterImages(output)}, nil
 	case "logs":
-		return outputfilter.Tail(output, maxLogLines)
+		return contract.FilterResult{Output: outputfilter.Tail(output, maxLogLines)}, nil
 	case "inspect":
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, []byte(output)); err != nil {
-			return output
+			return contract.FilterResult{Output: output}, nil
 		}
-		return compact.String() + "\n"
+		return contract.FilterResult{Output: compact.String() + "\n"}, nil
 	case "pull":
-		return filterPull(output)
+		return contract.FilterResult{Output: filterPull(output)}, nil
 	}
-	return output
+	return contract.FilterResult{Output: output}, nil
 }
 
 func dockerCommand(args []string) (string, []string) {
@@ -188,6 +191,3 @@ func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contra
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

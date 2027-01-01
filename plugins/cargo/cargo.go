@@ -28,34 +28,40 @@ type Module struct{}
 
 func (m *Module) Name() string { return "cargo" }
 
-func (m *Module) rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	globals, sub, rest, ok := splitCargoArgs(args)
 	if !ok {
-		return nil, false
+		return plan, nil
 	}
 	if _, handled := handledSubs[sub]; !handled {
-		return nil, false
+		return plan, nil
 	}
 	if hasQuiet(globals, rest) || hasVerbose(globals, rest) {
-		return nil, false
+		return plan, nil
 	}
 	out := append(append([]string{}, globals...), sub, "-q")
 	out = append(out, rest...)
-	return out, true
+	plan.Args = out
+	return plan, nil
 }
 
-func (m *Module) filterOutput(args []string, output string, exitCode int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	_, sub, _, ok := splitCargoArgs(args)
 	if !ok {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	if _, handled := handledSubs[sub]; !handled {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	if exitCode != 0 {
-		return filterFailure(output)
+		return contract.FilterResult{Output: filterFailure(output)}, nil
 	}
-	return filterSuccess(output)
+	return contract.FilterResult{Output: filterSuccess(output)}, nil
 }
 
 func filterSuccess(output string) string {
@@ -238,14 +244,3 @@ func splitCargoArgs(args []string) (globals []string, sub string, rest []string,
 	return globals, "", nil, false
 }
 
-func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
-	args := append([]string(nil), req.Args...)
-	if rewritten, changed := m.rewrite(args); changed {
-		args = rewritten
-	}
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
-}
-
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

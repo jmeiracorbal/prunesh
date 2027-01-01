@@ -1,6 +1,7 @@
 package npmtest
 
 import (
+	"github.com/prunesh/prunesh/internal/testcontract"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestIsNpxTest(t *testing.T) {
 func TestNpmPassthroughNonTest(t *testing.T) {
 	m := &npmModule{}
 	raw := "added 1 package\n"
-	out := m.filterOutput([]string{"install", "lodash"}, raw, 0)
+	out := testcontract.Output(t, m, []string{"install", "lodash"}, raw, 0)
 	if out != raw {
 		t.Fatalf("got %q", out)
 	}

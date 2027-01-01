@@ -18,14 +18,16 @@ type Module struct{}
 
 func (m *Module) Name() string { return "grep" }
 
-func (m *Module) rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	if hasArg(args, "--help") {
-		return nil, false
+		return plan, nil
 	}
 	if hasShortOrLong(args, 'c', "--count") || hasShortOrLong(args, 'l', "--files-with-matches") ||
 		hasArg(args, "-L") || hasArg(args, "--files-without-match") ||
 		hasShortOrLong(args, 'o', "--only-matching") {
-		return nil, false
+		return plan, nil
 	}
 
 	var extra []string
@@ -36,13 +38,15 @@ func (m *Module) rewrite(args []string) ([]string, bool) {
 		extra = append(extra, "-H")
 	}
 	if len(extra) == 0 {
-		return nil, false
+		return plan, nil
 	}
-	return append(extra, args...), true
+	plan.Args = append(extra, args...)
+	return plan, nil
 }
 
-func (m *Module) filterOutput(_ []string, output string, _ int) string {
-	return matchgroup.Format(output)
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
+	return contract.FilterResult{Output: matchgroup.Format(output)}, nil
 }
 
 func hasArg(args []string, want string) bool {
@@ -68,14 +72,3 @@ func hasShortOrLong(args []string, short byte, long string) bool {
 	return false
 }
 
-func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
-	args := append([]string(nil), req.Args...)
-	if rewritten, changed := m.rewrite(args); changed {
-		args = rewritten
-	}
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
-}
-
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

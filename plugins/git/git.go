@@ -32,24 +32,33 @@ type Module struct{}
 
 func (m *Module) Name() string { return "git" }
 
-func (m *Module) rewrite(args []string) ([]string, bool) {
+func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	args := append([]string(nil), req.Args...)
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
 	globals, sub, rest, ok := splitGitArgs(args)
 	if !ok {
-		return nil, false
+		return plan, nil
 	}
 	switch sub {
 	case "status":
 		if !usesCompactStatusPath(rest) {
-			return nil, false
+			return plan, nil
 		}
 		out := append(append([]string{}, globals...), "status", "--porcelain", "-b")
-		return out, true
+		plan.Args = out
+		return plan, nil
 	case "log":
-		return rewriteLog(globals, rest)
+		if rewritten, changed := rewriteLog(globals, rest); changed {
+			plan.Args = rewritten
+		}
+		return plan, nil
 	case "push", "pull", "fetch":
-		return rewriteQuiet(globals, sub, rest)
+		if rewritten, changed := rewriteQuiet(globals, sub, rest); changed {
+			plan.Args = rewritten
+		}
+		return plan, nil
 	default:
-		return nil, false
+		return plan, nil
 	}
 }
 
@@ -100,28 +109,31 @@ func rewriteLog(globals, rest []string) ([]string, bool) {
 	return out, true
 }
 
-func (m *Module) filterOutput(args []string, output string, exitCode int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	_, sub, rest, ok := splitGitArgs(args)
 	if !ok {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	switch sub {
 	case "diff":
-		return filterDiff(output)
+		return contract.FilterResult{Output: filterDiff(output)}, nil
 	case "log":
-		return filterLog(rest, output)
+		return contract.FilterResult{Output: filterLog(rest, output)}, nil
 	case "status":
-		return filterStatus(output)
+		return contract.FilterResult{Output: filterStatus(output)}, nil
 	case "branch":
-		return filterBranch(output)
+		return contract.FilterResult{Output: filterBranch(output)}, nil
 	case "show":
-		return filterShow(output)
+		return contract.FilterResult{Output: filterShow(output)}, nil
 	case "add", "commit", "push", "pull", "fetch":
-		return filterWrite(sub, output, exitCode)
+		return contract.FilterResult{Output: filterWrite(sub, output, exitCode)}, nil
 	case "stash":
-		return filterStash(rest, output, exitCode)
+		return contract.FilterResult{Output: filterStash(rest, output, exitCode)}, nil
 	default:
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 }
 
@@ -627,15 +639,3 @@ func splitLogEntries(output string) []string {
 	return entries
 }
 
-
-func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
-	args := append([]string(nil), req.Args...)
-	if rewritten, changed := m.rewrite(args); changed {
-		args = rewritten
-	}
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
-}
-
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

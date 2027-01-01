@@ -51,30 +51,6 @@ func assertSavings(t *testing.T, label, before, after string, minPct float64) {
 
 // ── ClaudeCode ────────────────────────────────────────────────────────────────
 
-func TestSavingsClaudeCodeGitDiff(t *testing.T) {
-	var sb strings.Builder
-	sb.WriteString("diff --git a/main.go b/main.go\nindex abc..def 100644\n")
-	for i := 0; i < 400; i++ {
-		fmt.Fprintf(&sb, "+\tfmt.Println(\"line %d added\")\n", i)
-	}
-	raw := sb.String()
-
-	modified, out := runHookAgent(t, bashPayload("git diff", raw), hook.AgentClaudeCode)
-	if !modified {
-		t.Fatal("claudecode: expected git diff to be filtered")
-	}
-
-	var result struct {
-		HookSpecificOutput struct {
-			UpdatedOutput *string `json:"updatedOutput"`
-		} `json:"hookSpecificOutput"`
-	}
-	if err := json.Unmarshal([]byte(out), &result); err != nil {
-		t.Fatal(err)
-	}
-	assertSavings(t, "claudecode/git-diff", raw, *result.HookSpecificOutput.UpdatedOutput, 40)
-}
-
 func TestSavingsClaudeCodeRead(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("package main\n\n")

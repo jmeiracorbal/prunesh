@@ -25,7 +25,8 @@ type Module struct{}
 
 func (m *Module) Name() string { return "find" }
 
-func (m *Module) filterOutput(_ []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var paths []string
 	for _, l := range lines {
@@ -37,7 +38,7 @@ func (m *Module) filterOutput(_ []string, output string, _ int) string {
 
 	total := len(paths)
 	if total == 0 || total < minCompact {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 
 	byDir := map[string][]string{}
@@ -98,9 +99,9 @@ func (m *Module) filterOutput(_ []string, output string, _ int) string {
 		}
 		sort.Slice(exts, func(i, j int) bool {
 			if exts[i].n != exts[j].n {
-				return exts[i].n > exts[j].n
+				return contract.FilterResult{Output: exts[i].n > exts[j].n}, nil
 			}
-			return exts[i].ext < exts[j].ext
+			return contract.FilterResult{Output: exts[i].ext < exts[j].ext}, nil
 		})
 		sb.WriteByte('\n')
 		sb.WriteString("ext: ")
@@ -122,10 +123,7 @@ func (m *Module) filterOutput(_ []string, output string, _ int) string {
 	}
 
 	result := sb.String()
-	if len(result) >= len(output) {
-		return output
-	}
-	return result
+	return contract.FilterResult{Output: result}, nil
 }
 
 func splitPath(p string) (dir, name string) {
@@ -158,6 +156,3 @@ func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contra
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

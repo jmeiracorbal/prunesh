@@ -26,6 +26,10 @@ import (
 type module struct{}
 func (module) Name() string { return "git" }
 func (module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
+	f, err := os.OpenFile(os.Getenv("PRUNESH_TEST_PREPARES"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil { return contract.ExecutionPlan{}, err }
+	if _, err := f.WriteString("prepare\n"); err != nil { f.Close(); return contract.ExecutionPlan{}, err }
+	if err := f.Close(); err != nil { return contract.ExecutionPlan{}, err }
 	if len(req.Args)>0 {
 		switch req.Args[0] {
 		case "prepare-error": return contract.ExecutionPlan{}, errors.New("prepare error")
@@ -58,8 +62,8 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 		wantHookError bool
 	}{
 		{"push", "extension push\n", 0, true, false},
-		{"inherit", "inherit\n", 0, false, false},
-		{"prepare-error", "", 1, false, true},
+		{"inherit", "inherit\n", 0, true, false},
+		{"prepare-error", "", 1, true, false},
 		{"filter-error", "extension filter-error\n", 1, true, false},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
@@ -74,6 +78,8 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 			if err != nil { t.Fatal(err) }
 			targetDir := t.TempDir()
 			invocations := filepath.Join(targetDir,"invocations")
+			prepares := filepath.Join(targetDir, "prepares")
+			t.Setenv("PRUNESH_TEST_PREPARES", prepares)
 			t.Setenv("PATH", targetDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("PRUNESH_TEST_INVOCATIONS", invocations)
 			script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PRUNESH_TEST_INVOCATIONS\"\nprintf 'actual target output\\n'\n"
@@ -82,8 +88,15 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 			if changed != tc.wantHook || (err != nil) != tc.wantHookError {
 				t.Fatalf("unexpected hook result: %q, %v, %v", rewritten, changed, err)
 			}
+			if _, err := os.Stat(prepares); !os.IsNotExist(err) {
+				t.Fatalf("hook prepared the extension: %v", err)
+			}
 			if code := proxy.Run("git", []string{tc.arg}); code != tc.wantCode {
 				t.Fatalf("exit %d, want %d",code,tc.wantCode)
+			}
+			prepared, err := os.ReadFile(prepares)
+			if err != nil || string(prepared) != "prepare\n" {
+				t.Fatalf("prepare count: %q, %v", prepared, err)
 			}
 			got, err := os.ReadFile(invocations)
 			if tc.wantArgs == "" {
@@ -110,6 +123,9 @@ func TestIncompatibleExtensionDoesNotFallBack(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("PRUNESH_TEST_MARKER", marker)
 	if err := os.WriteFile(filepath.Join(dir,"git"), []byte("#!/bin/sh\nprintf executed > \"$PRUNESH_TEST_MARKER\"\n"),0o755); err != nil { t.Fatal(err) }
+	if rewritten, changed, err := shell.Rewrite("git status", "prunesh"); err != nil || !changed || rewritten != "prunesh git status" {
+		t.Fatalf("incompatible extension must still be routed: %q, %v, %v", rewritten, changed, err)
+	}
 	if code := proxy.Run("git", []string{"status"}); code != 1 { t.Fatal(fmt.Sprintf("exit %d, want 1",code)) }
 	if _, err := os.Stat(marker); !os.IsNotExist(err) { t.Fatalf("builtin executed: %v",err) }
 }

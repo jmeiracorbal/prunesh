@@ -2,11 +2,9 @@
 package shell
 
 import (
-	"context"
 	"strings"
 	"unicode"
 
-	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/resolver"
 )
 
@@ -175,22 +173,11 @@ func rewriteSimple(toks []token, pruneshBin string) ([]token, bool, error) {
 	if base == "prunesh" {
 		return nil, false, nil
 	}
-	mod, err := resolver.Resolve(base)
+	registered, err := resolver.Registered(base)
 	if err != nil {
 		return nil, false, err
 	}
-	if mod == nil {
-		return nil, false, nil
-	}
-	req := contract.PrepareRequest{Args: words[i+1:]}
-	plan, err := mod.Prepare(context.Background(), req)
-	if err == nil {
-		err = contract.ValidatePlan(req, plan)
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if plan.Mode == contract.Inherit {
+	if !registered {
 		return nil, false, nil
 	}
 

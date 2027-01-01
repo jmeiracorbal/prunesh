@@ -22,19 +22,21 @@ type Module struct {
 
 func (m *Module) Name() string { return m.name }
 
-func (m *Module) filterOutput(args []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
 	if strings.TrimSpace(output) == "" {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	path := filePath(args)
 	if path == "" {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	filtered, changed := readmod.FilterContent(path, output)
 	if !changed {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
-	return registry.NeverWorse(output, filtered)
+	return contract.FilterResult{Output: filtered}, nil
 }
 
 func filePath(args []string) string {
@@ -64,6 +66,3 @@ func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contra
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

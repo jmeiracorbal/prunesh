@@ -35,12 +35,15 @@ func (*npmModule) captures(args []string) bool {
 	return false
 }
 
-func (m *npmModule) filterOutput(args []string, output string, exitCode int) string {
+func (m *npmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	if exitCode != 0 || !m.captures(args) || output == "" {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	if IsPackageTest(args) {
-		return Filter(output, exitCode)
+		return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 	}
 	switch args[0] {
 	case "install", "i", "ci", "add", "uninstall", "remove", "rm":
@@ -54,11 +57,11 @@ func (m *npmModule) filterOutput(args []string, output string, exitCode int) str
 			}
 			kept = append(kept, line)
 		}
-		return strings.Join(kept, "\n") + "\n"
+		return contract.FilterResult{Output: strings.Join(kept, "\n") + "\n"}, nil
 	case "ls", "list":
-		return outputfilter.Head(output, 50)
+		return contract.FilterResult{Output: outputfilter.Head(output, 50)}, nil
 	case "outdated":
-		return outputfilter.Head(output, 30)
+		return contract.FilterResult{Output: outputfilter.Head(output, 30)}, nil
 	case "audit":
 		var kept []string
 		for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
@@ -66,9 +69,9 @@ func (m *npmModule) filterOutput(args []string, output string, exitCode int) str
 				kept = append(kept, line)
 			}
 		}
-		return strings.Join(kept, "\n") + "\n"
+		return contract.FilterResult{Output: strings.Join(kept, "\n") + "\n"}, nil
 	}
-	return output
+	return contract.FilterResult{Output: output}, nil
 }
 
 type pnpmModule struct{}
@@ -79,11 +82,14 @@ func (*pnpmModule) captures(args []string) bool {
 	return IsPackageTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
 }
 
-func (m *pnpmModule) filterOutput(args []string, output string, exitCode int) string {
+func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	if !m.captures(args) || exitCode != 0 {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
-	return Filter(output, exitCode)
+	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 }
 
 type npxModule struct{}
@@ -94,13 +100,15 @@ func (*npxModule) captures(args []string) bool {
 	return IsNpxTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive")
 }
 
-func (m *npxModule) filterOutput(args []string, output string, exitCode int) string {
+func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	if !m.captures(args) || exitCode != 0 {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
-	return Filter(output, exitCode)
+	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
 }
-
 
 func (m *npmModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
@@ -108,10 +116,6 @@ func (m *npmModule) Prepare(_ context.Context, req contract.PrepareRequest) (con
 		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
 	}
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
-}
-
-func (m *npmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
 }
 
 func (m *pnpmModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
@@ -122,10 +126,6 @@ func (m *pnpmModule) Prepare(_ context.Context, req contract.PrepareRequest) (co
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}
-
 func (m *npxModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
 	if !m.captures(args) {
@@ -134,6 +134,3 @@ func (m *npxModule) Prepare(_ context.Context, req contract.PrepareRequest) (con
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

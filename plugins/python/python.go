@@ -50,48 +50,39 @@ func (*Module) captures(args []string) bool {
 	return false
 }
 
-func (*Module) rewrite(args []string) ([]string, bool) {
-	name, start := invocation(args)
-	if name != "pip" {
-		return nil, false
-	}
-	rewritten, changed := pipfilter.Rewrite(args[start:])
-	if !changed {
-		return nil, false
-	}
-	return append(append([]string(nil), args[:start]...), rewritten...), true
-}
-
-func (m *Module) filterOutput(args []string, output string, exitCode int) string {
-	if !m.captures(args) {
-		return output
-	}
-	name, start := invocation(args)
-	switch name {
-	case "pip":
-		return pipfilter.FilterOutput(args[start:], output, exitCode)
-	case "pytest":
-		return pytestfilter.Filter(output, exitCode)
-	}
-	return output
-}
-
-func IsPytestInvocation(args []string) bool {
-	name, _ := invocation(args)
-	return name == "pytest"
-}
-
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
 	if !m.captures(args) {
 		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
 	}
-	if rewritten, changed := m.rewrite(args); changed {
-		args = rewritten
+	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
+	name, start := invocation(args)
+	if name != "pip" {
+		return plan, nil
 	}
-	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
+	rewritten, changed := pipfilter.Rewrite(args[start:])
+	if !changed {
+		return plan, nil
+	}
+	plan.Args = append(append([]string(nil), args[:start]...), rewritten...)
+	return plan, nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
+	if !m.captures(args) {
+		return contract.FilterResult{Output: output}, nil
+	}
+	name, start := invocation(args)
+	switch name {
+	case "pip":
+		return contract.FilterResult{Output: pipfilter.FilterOutput(args[start:], output, exitCode)}, nil
+	case "pytest":
+		return contract.FilterResult{Output: pytestfilter.Filter(output, exitCode)}, nil
+	}
+	return contract.FilterResult{Output: output}, nil
 }
+
+

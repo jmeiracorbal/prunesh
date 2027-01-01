@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"github.com/prunesh/prunesh/internal/testcontract"
 	"fmt"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ func TestFilterLargeTree(t *testing.T) {
 		fmt.Fprintf(&sb, "    |-- file_%02d.go\n", i)
 	}
 	raw := sb.String()
-	out := m.filterOutput(nil, raw, 0)
+	out := testcontract.Output(t, m, nil, raw, 0)
 	if out == raw {
 		t.Fatal("expected compact tree")
 	}
@@ -25,7 +26,7 @@ func TestFilterLargeTree(t *testing.T) {
 func TestFilterSmallUnchanged(t *testing.T) {
 	m := &Module{}
 	raw := ".\n`-- main.go\n"
-	if got := m.filterOutput(nil, raw, 0); got != raw {
+	if got := testcontract.Output(t, m, nil, raw, 0); got != raw {
 		t.Fatalf("got %q", got)
 	}
 }

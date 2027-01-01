@@ -41,13 +41,16 @@ func (*Module) captures(args []string) bool {
 
 var padding = regexp.MustCompile(`[ \t]{2,}`)
 
-func (m *Module) filterOutput(args []string, output string, exitCode int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	args := req.Args
+	output := req.Output
+	exitCode := req.ExitCode
 	if exitCode != 0 || !m.captures(args) {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 	sub, _ := subcommand(args)
 	if sub == "logs" {
-		return outputfilter.Tail(output, 100)
+		return contract.FilterResult{Output: outputfilter.Tail(output, 100)}, nil
 	}
 	// Keep every resource, field, condition and event. Only alignment is reduced.
 	lines := strings.Split(output, "\n")
@@ -66,7 +69,7 @@ func (m *Module) filterOutput(args []string, output string, exitCode int) string
 			lines[i] = line[:len(line)-len(trimmed)] + padding.ReplaceAllString(trimmed, " ")
 		}
 	}
-	return strings.Join(lines, "\n")
+	return contract.FilterResult{Output: strings.Join(lines, "\n")}, nil
 }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
@@ -77,6 +80,3 @@ func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contra
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

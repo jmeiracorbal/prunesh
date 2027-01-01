@@ -35,7 +35,7 @@ type ExecutionPlan struct {
 }
 
 // FilterRequest carries the arguments and output from the actual execution.
-// ExitCode is -1 only when the agent did not provide an exit status.
+// ExitCode is the exit status reported by the target process (or -1 when terminated by a signal).
 type FilterRequest struct {
 	Args []string `json:"args"`
 	Output string `json:"output"`

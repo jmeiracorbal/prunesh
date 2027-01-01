@@ -1,6 +1,7 @@
 package git
 
 import (
+	"github.com/prunesh/prunesh/internal/testcontract"
 	"strings"
 	"testing"
 )
@@ -53,7 +54,7 @@ func TestFilterBranchCap(t *testing.T) {
 
 func TestRewritePushQuiet(t *testing.T) {
 	m := &Module{}
-	got, ok := m.rewrite([]string{"push"})
+	got, ok := testcontract.ChangedArgs(t, m, []string{"push"})
 	if !ok {
 		t.Fatal("expected rewrite")
 	}
@@ -64,7 +65,7 @@ func TestRewritePushQuiet(t *testing.T) {
 
 func TestRewritePushVerboseSkipped(t *testing.T) {
 	m := &Module{}
-	_, ok := m.rewrite([]string{"push", "-v"})
+	_, ok := testcontract.ChangedArgs(t, m, []string{"push", "-v"})
 	if ok {
 		t.Fatal("verbose push must not inject -q")
 	}

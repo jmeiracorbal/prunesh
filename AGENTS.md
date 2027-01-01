@@ -127,14 +127,14 @@ prunesh version
 
 ### 3. Test with real payloads
 
-PostToolUse — Bash output filtering:
+PostToolUse — shell commands (no second filtering):
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"git status"},"tool_response":{"stdout":"On branch main\nnothing to commit\n","interrupted":false},"tool_output":null}' \
   | prunesh hook-post --agent=claudecode
 ```
 
-Expected: silent (no output) if nothing to filter, or filtered JSON on stdout.
+Expected: silent (no output). The proxy is the sole shell filtering path.
 
 PostToolUse — Read tool:
 

@@ -63,7 +63,7 @@ func runPluginInstall(args []string) {
 		Module:      module,
 		Version:     pluginVer,
 		CoreVersion: version,
-		ReleaseRepo: releaseRepo(),
+
 		Replace:     replace,
 	})
 	if err != nil {
@@ -136,9 +136,3 @@ func activePluginIDs(db *pluginregistry.DB, recs []pluginregistry.Record) (map[s
 	return out, nil
 }
 
-func releaseRepo() string {
-	if v := os.Getenv("PRUNESH_RELEASE_REPO"); v != "" {
-		return v
-	}
-	return "prunesh/prunesh"
-}

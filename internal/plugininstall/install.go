@@ -24,7 +24,7 @@ type Options struct {
 	Module      string
 	Version     string
 	CoreVersion string
-	ReleaseRepo string
+
 	Replace     bool   // allow replacing another active filter for the same argv0
 	LocalDir    string // if set, use this local directory instead of downloading or building
 }
@@ -55,12 +55,9 @@ func Install(opts Options) (*pluginregistry.Record, error) {
 	}
 
 	platform := runtime.GOOS + "/" + runtime.GOARCH
-	srcDir, binary, resolvedVersion, err := resolveSource(opts, platform)
+	srcDir, binary, err := resolveSource(opts, platform)
 	if err != nil {
 		return nil, err
-	}
-	if resolvedVersion != "" {
-		opts.Version = resolvedVersion
 	}
 
 	manifestPath := filepath.Join(srcDir, pluginmanifest.ManifestFileName)
@@ -134,34 +131,32 @@ func checkReplaceConflict(db *pluginregistry.DB, id, argv0 string, replace bool)
 	return nil
 }
 
-// resolveSource returns (srcDir, binaryPath, resolvedVersion, error).
-// resolvedVersion is non-empty only for marketplace refs where the version was
-// determined by fetching the index (i.e. opts.Version was empty or "latest").
-func resolveSource(opts Options, platform string) (srcDir, binary, resolvedVersion string, err error) {
+// resolveSource locates the source and compiled binary.
+func resolveSource(opts Options, platform string) (srcDir, binary string, err error) {
 	if opts.LocalDir != "" {
 		binName := filepath.Base(opts.Module)
 		if binName == "" || binName == "." {
-			return "", "", "", fmt.Errorf("cannot derive binary name from module %q", opts.Module)
+			return "", "", fmt.Errorf("cannot derive binary name from module %q", opts.Module)
 		}
 		bin := filepath.Join(opts.LocalDir, binName)
-		return opts.LocalDir, bin, "", nil
+		return opts.LocalDir, bin, nil
 	}
 	if prebuilt, ok := tryPrebuilt(opts.Module, opts.Version, platform); ok {
 		srcDir, err = fetchGoModule(opts.Module, opts.Version)
 		if err != nil {
-			return "", "", "", err
+			return "", "", err
 		}
-		return srcDir, prebuilt, "", nil
+		return srcDir, prebuilt, nil
 	}
 	srcDir, err = fetchGoModule(opts.Module, opts.Version)
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
 	binary, err = buildModule(opts.Module, opts.Version)
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
-	return srcDir, binary, "", nil
+	return srcDir, binary, nil
 }
 
 func tryPrebuilt(module, version, platform string) (path string, ok bool) {

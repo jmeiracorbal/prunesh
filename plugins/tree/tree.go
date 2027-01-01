@@ -23,7 +23,8 @@ type Module struct{}
 
 func (m *Module) Name() string { return "tree" }
 
-func (m *Module) filterOutput(_ []string, output string, _ int) string {
+func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
+	output := req.Output
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var entries []string
 	for _, l := range lines {
@@ -34,7 +35,7 @@ func (m *Module) filterOutput(_ []string, output string, _ int) string {
 		entries = append(entries, l)
 	}
 	if len(entries) < minCompact {
-		return output
+		return contract.FilterResult{Output: output}, nil
 	}
 
 	dirs, files := 0, 0
@@ -62,18 +63,11 @@ func (m *Module) filterOutput(_ []string, output string, _ int) string {
 	}
 
 	result := sb.String()
-	if len(result) >= len(output) {
-		return output
-	}
-	return result
+	return contract.FilterResult{Output: result}, nil
 }
-
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: args}, nil
 }
 
-func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
-	return contract.FilterResult{Output: m.filterOutput(req.Args, req.Output, req.ExitCode)}, nil
-}

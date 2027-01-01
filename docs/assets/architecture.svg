@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="430" viewBox="0 0 720 430" role="img" aria-label="Architecture: contract.Module implemented by built-in plugins and external extensions binaries, resolved by proxy.Run">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="430" viewBox="0 0 720 430" role="img" aria-label="Architecture: contract.Module implemented by built-in plugins and external extensions binaries, resolved by the shared resolver">
   <title>prunesh architecture</title>
   <rect width="720" height="430" fill="#f5f0e8"/>
   <defs>

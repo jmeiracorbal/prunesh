@@ -31,8 +31,8 @@ func Run(name string, args []string) int {
 		return 1
 	}
 
-	req := contract.PrepareRequest{Args: args}
-	plan, err := mod.Prepare(ctx, req)
+	req := contract.PrepareRequest{Args: append([]string(nil), args...)}
+	plan, err := mod.Prepare(ctx, contract.PrepareRequest{Args: append([]string(nil), req.Args...)})
 	if err == nil {
 		err = contract.ValidatePlan(req, plan)
 	}
@@ -77,7 +77,9 @@ func Run(name string, args []string) int {
 	if len(args) > 0 {
 		label = name + " " + strings.Join(args, " ")
 	}
-	recordGain(label, rawOut, shown, elapsed)
+	if err := recordGain(label, rawOut, shown, elapsed); err != nil {
+		fmt.Fprintf(os.Stderr, "prunesh: record metrics: %v\n", err)
+	}
 
 	return execCode
 }
@@ -105,11 +107,11 @@ func runCmd(name string, args []string, env []string, capture bool) (stdout, std
 	return outBuf.String(), errBuf.String(), code, err
 }
 
-func recordGain(cmd, raw, shown string, elapsed time.Duration) {
+func recordGain(cmd, raw, shown string, elapsed time.Duration) error {
 	t, err := gain.Open()
 	if err != nil {
-		return
+		return err
 	}
 	defer t.Close()
-	_ = t.Record(cmd, registry.EstimateTokens(raw), registry.EstimateTokens(shown), elapsed)
+	return t.Record(cmd, registry.EstimateTokens(raw), registry.EstimateTokens(shown), elapsed)
 }
