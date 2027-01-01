@@ -1,299 +1,166 @@
-// Package plugininstall downloads, validates, and installs external plugin modules.
+// Package plugininstall compiles and activates extensions using Go.
 package plugininstall
 
 import (
-	"encoding/json"
+	"crypto/sha256"
+	"debug/buildinfo"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
-	"github.com/prunesh/prunesh/internal/pluginmanifest"
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/pluginregistry"
 	"github.com/prunesh/prunesh/internal/pluginsubprocess"
+	"github.com/prunesh/prunesh/internal/registry"
 	"github.com/prunesh/prunesh/internal/storage"
 )
 
-// Options configures filter installation.
-type Options struct {
-	Module      string
-	Version     string
-	CoreVersion string
+var commandName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]*$`)
 
-	Replace     bool   // allow replacing another active filter for the same argv0
-	LocalDir    string // if set, use this local directory instead of downloading or building
-}
+// Install compiles exactly one Go main package, verifies its contract and
+// atomically publishes its assignment. Local paths require no remote origin.
+func Install(origin string, replace bool) (rec *pluginregistry.Record, err error) {
+	dir, target, err := source(origin)
+	if err != nil { return nil, err }
+	stage, err := os.MkdirTemp("", "prunesh-install-")
+	if err != nil { return nil, err }
+	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
 
-// ParseRef splits a plugin ref into module and version.
-// The ref must be of the form module@version.
-func ParseRef(ref string) (module, version string, err error) {
-	if ref == "" {
-		return "", "", fmt.Errorf("ref is empty")
+	cmd := exec.Command("go", "install", target)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOBIN="+stage, "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("go install %s: %w\n%s", origin, err, out)
 	}
-	i := strings.LastIndex(ref, "@")
-	if i <= 0 || i == len(ref)-1 {
-		return "", "", fmt.Errorf("ref must be module@version (e.g. github.com/user/repo@v1.0.0)")
+	entries, err := os.ReadDir(stage)
+	if err != nil { return nil, err }
+	if len(entries) != 1 || !entries[0].Type().IsRegular() {
+		return nil, fmt.Errorf("origin must install exactly one Go executable")
 	}
-	return ref[:i], ref[i+1:], nil
-}
+	binary := filepath.Join(stage, entries[0].Name())
+	info, err := buildinfo.ReadFile(binary)
+	if err != nil { return nil, fmt.Errorf("read Go build metadata: %w", err) }
+	if info.Path == "" || info.Main.Version == "" {
+		return nil, fmt.Errorf("executable is missing Go package or version metadata")
+	}
+	desc, err := pluginsubprocess.Inspect(binary)
+	if err != nil { return nil, fmt.Errorf("validate extension: %w", err) }
+	if err := validateCommand(desc.Name); err != nil { return nil, err }
 
-// Install downloads or builds the filter, validates prunesh.toml, and registers it.
-func Install(opts Options) (*pluginregistry.Record, error) {
-	if opts.Module == "" {
-		return nil, fmt.Errorf("module is empty")
-	}
-	if opts.Version == "" {
-		return nil, fmt.Errorf("version is empty")
-	}
-	if opts.CoreVersion == "" {
-		return nil, fmt.Errorf("core version is empty")
-	}
-
-	platform := runtime.GOOS + "/" + runtime.GOARCH
-	srcDir, binary, err := resolveSource(opts, platform)
-	if err != nil {
-		return nil, err
-	}
-
-	manifestPath := filepath.Join(srcDir, pluginmanifest.ManifestFileName)
-	manifest, err := pluginmanifest.ParseFile(manifestPath)
-	if err != nil {
-		return nil, err
-	}
-	if err := manifest.Validate(opts.CoreVersion, platform); err != nil {
-		return nil, err
-	}
-	if err := pluginsubprocess.ContractCheck(binary, manifest.Command); err != nil {
-		return nil, fmt.Errorf("liveness: %w", err)
-	}
-
+	lease, err := pluginregistry.Lock(true)
+	if err != nil { return nil, err }
+	defer lease.Close()
 	db, err := pluginregistry.Open()
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	defer db.Close()
-	if err := checkReplaceConflict(db, manifest.ID, manifest.Command, opts.Replace); err != nil {
-		return nil, err
+	if err := collect(db); err != nil { return nil, err }
+	prev, err := db.Active(desc.Name)
+	if err != nil { return nil, err }
+	if !replace && prev == nil && registry.Get(desc.Name) != nil {
+		return nil, fmt.Errorf("%q is a builtin; use --replace", desc.Name)
 	}
-
-	destDir, err := installDir(manifest.ID)
-	if err != nil {
-		return nil, err
+	path, err := publish(binary)
+	if err != nil { return nil, errors.Join(err, collect(db)) }
+	record := pluginregistry.Record{
+		Module: info.Path, Version: info.Main.Version, Argv0: desc.Name,
+		Contract: contract.Protocol, BinaryPath: path, InstalledAt: time.Now(),
 	}
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return nil, err
+	if err := db.Activate(record, replace); err != nil {
+		return nil, errors.Join(err, collect(db))
 	}
-
-	binName := pluginsubprocess.BinaryNameFromID(manifest.ID)
-	destBin := filepath.Join(destDir, binName)
-	if err := copyFile(binary, destBin, 0o755); err != nil {
-		return nil, err
-	}
-	destManifest := filepath.Join(destDir, pluginmanifest.ManifestFileName)
-	if err := copyFile(manifestPath, destManifest, 0o644); err != nil {
-		return nil, err
-	}
-
-	rec := pluginregistry.Record{
-		ID:           manifest.ID,
-		Module:       opts.Module,
-		Version:      opts.Version,
-		Argv0:        manifest.Command,
-		Contract:     manifest.Contract,
-		BinaryPath:   destBin,
-		ManifestPath: destManifest,
-		InstalledAt:  time.Now(),
-	}
-
-	if err := db.Install(rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+	// The committed assignment owns the new artifact. Old artifacts may now
+	// be removed because no external invocation can hold a shared lease.
+	active, err := db.Active(desc.Name)
+	if err != nil { return nil, fmt.Errorf("extension activated but readback failed: %w", err) }
+	if err := collect(db); err != nil { return active, fmt.Errorf("extension activated but cleanup failed: %w", err) }
+	return active, nil
 }
 
-func checkReplaceConflict(db *pluginregistry.DB, id, argv0 string, replace bool) error {
-	prev, err := db.Active(argv0)
-	if err != nil {
-		return err
+func source(origin string) (dir, target string, err error) {
+	if origin == "" || strings.HasPrefix(origin, "-") { return "", "", fmt.Errorf("extension origin is required") }
+	if filepath.IsAbs(origin) || origin == "." || origin == ".." ||
+		strings.HasPrefix(origin, "./") || strings.HasPrefix(origin, "../") ||
+		strings.HasPrefix(origin, ".\\") || strings.HasPrefix(origin, "..\\") {
+		dir, err := filepath.Abs(origin)
+		if err != nil { return "", "", err }
+		fi, err := os.Stat(dir)
+		if err != nil { return "", "", err }
+		if !fi.IsDir() { return "", "", fmt.Errorf("local origin must be a Go package directory") }
+		return dir, ".", nil
 	}
-	if prev == nil || prev.ID == id {
-		return nil
+	pkg, version, ok := strings.Cut(origin, "@")
+	if !ok || pkg == "" || version == "" || strings.Contains(version, "@") || strings.Contains(pkg, "...") {
+		return "", "", fmt.Errorf("use a local package directory or a versioned Go package")
 	}
-	if !replace {
-		return fmt.Errorf("active filter %s already handles %q; use --replace to install %s (or plugin uninstall %s)", prev.ID, argv0, id, prev.ID)
-	}
-	fmt.Fprintf(os.Stderr, "replacing active filter %s with %s for command %q\n", prev.ID, id, argv0)
-	return nil
+	return "", origin, nil
 }
 
-// resolveSource locates the source and compiled binary.
-func resolveSource(opts Options, platform string) (srcDir, binary string, err error) {
-	if opts.LocalDir != "" {
-		binName := filepath.Base(opts.Module)
-		if binName == "" || binName == "." {
-			return "", "", fmt.Errorf("cannot derive binary name from module %q", opts.Module)
-		}
-		bin := filepath.Join(opts.LocalDir, binName)
-		return opts.LocalDir, bin, nil
+func validateCommand(name string) error {
+	if !commandName.MatchString(name) {
+		return fmt.Errorf("extension name %q is not a command name", name)
 	}
-	if prebuilt, ok := tryPrebuilt(opts.Module, opts.Version, platform); ok {
-		srcDir, err = fetchGoModule(opts.Module, opts.Version)
-		if err != nil {
-			return "", "", err
-		}
-		return srcDir, prebuilt, nil
-	}
-	srcDir, err = fetchGoModule(opts.Module, opts.Version)
-	if err != nil {
-		return "", "", err
-	}
-	binary, err = buildModule(opts.Module, opts.Version)
-	if err != nil {
-		return "", "", err
-	}
-	return srcDir, binary, nil
-}
-
-func tryPrebuilt(module, version, platform string) (path string, ok bool) {
-	if module == "" {
-		return "", false
-	}
-	repo := strings.TrimPrefix(module, "github.com/")
-	binName := filepath.Base(module)
-	osName, arch := splitPlatform(platform)
-	tag := version
-	if !strings.HasPrefix(tag, "v") {
-		tag = "v" + tag
-	}
-	url := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s-%s-%s", repo, tag, binName, osName, arch)
-	tmp := filepath.Join(os.TempDir(), fmt.Sprintf("prunesh-filter-prebuilt-%d", time.Now().UnixNano()))
-	if err := downloadFile(url, tmp); err != nil {
-		return "", false
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		os.Remove(tmp)
-		return "", false
-	}
-	return tmp, true
-}
-
-func splitPlatform(platform string) (osName, arch string) {
-	parts := strings.Split(platform, "/")
-	if len(parts) != 2 {
-		return "", ""
-	}
-	return parts[0], parts[1]
-}
-
-func execGo(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	cmd.Env = os.Environ()
-	return cmd.CombinedOutput()
-}
-
-func fetchGoModule(module, version string) (string, error) {
-	modVersion := module + "@" + version
-	out, err := execGo("", "mod", "download", "-json", modVersion)
-	if err != nil {
-		return "", fmt.Errorf("go mod download %s: %w", modVersion, err)
-	}
-	var info struct {
-		Dir string `json:"Dir"`
-	}
-	if err := json.Unmarshal(out, &info); err != nil {
-		return "", fmt.Errorf("parse go mod download json: %w", err)
-	}
-	if info.Dir == "" {
-		return "", fmt.Errorf("go mod download returned empty dir for %s", modVersion)
-	}
-	return info.Dir, nil
-}
-
-func buildModule(module, version string) (string, error) {
-	tmpDir, err := os.MkdirTemp("", "prunesh-filter-build-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	init := exec.Command("go", "mod", "init", "prunesh-filter-build")
-	init.Dir = tmpDir
-	init.Env = os.Environ()
-	if out, err := init.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("go mod init: %w\n%s", err, out)
-	}
-	modVersion := module + "@" + version
-	get := exec.Command("go", "get", modVersion)
-	get.Dir = tmpDir
-	get.Env = os.Environ()
-	if out, err := get.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("go get %s: %w\n%s", modVersion, err, out)
-	}
-	tmpBin := filepath.Join(os.TempDir(), fmt.Sprintf("prunesh-filter-bin-%d", time.Now().UnixNano()))
-	pkg := module + "/cmd"
-	if err := goBuildDir(tmpDir, pkg, tmpBin); err != nil {
-		return "", err
-	}
-	return tmpBin, nil
-}
-
-func goBuildDir(dir, pkg, out string) error {
-	cmd := exec.Command("go", "build", "-o", out, pkg)
-	cmd.Dir = dir
-	cmd.Env = os.Environ()
-	outBytes, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("go build %s: %w\n%s", pkg, err, outBytes)
+	switch strings.ToLower(name) {
+	case "prunesh", "init", "version", "hook-pre", "hook-post", "json-merge", "mcp-scan", "gain", "update", "plugin":
+		return fmt.Errorf("%q is reserved by Prunesh", name)
 	}
 	return nil
 }
 
-func downloadFile(url, dest string) error {
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
-	}
-	f, err := os.Create(dest)
-	if err != nil {
-		return err
-	}
+func digest(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil { return "", err }
 	defer f.Close()
-	_, err = io.Copy(f, resp.Body)
-	return err
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil { return "", err }
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func installDir(id string) (string, error) {
+// publish stores a complete, synced executable under its content digest. An
+// identical reinstall reuses the artifact; no live executable is overwritten.
+func publish(binary string) (path string, err error) {
+	sum, err := digest(binary)
+	if err != nil { return "", err }
 	base, err := storage.Dir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "plugins", id), nil
-}
-
-func copyFile(src, dst string, mode os.FileMode) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
+	if err != nil { return "", err }
+	root := filepath.Join(base, "extensions")
+	if err := os.MkdirAll(root, 0700); err != nil { return "", err }
+	fi, err := os.Lstat(root)
+	if err != nil || !fi.IsDir() { return "", fmt.Errorf("invalid extension directory: %s", root) }
+	name := sum
+	if runtime.GOOS == "windows" { name += ".exe" }
+	path = filepath.Join(root, name)
+	if existing, err := os.Lstat(path); err == nil {
+		if !existing.Mode().IsRegular() { return "", fmt.Errorf("invalid stored executable %s", path) }
+		actual, err := digest(path)
+		if err != nil { return "", err }
+		if actual != sum { return "", fmt.Errorf("stored extension checksum mismatch") }
+		return path, nil
+	} else if !os.IsNotExist(err) { return "", err }
+	in, err := os.Open(binary)
+	if err != nil { return "", err }
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		return err
-	}
-	return out.Close()
+	tmp, err := os.CreateTemp(root, ".install-")
+	if err != nil { return "", err }
+	tmpName := tmp.Name()
+	defer func() {
+		if closeErr := tmp.Close(); closeErr != nil && !errors.Is(closeErr, os.ErrClosed) { err = errors.Join(err, closeErr) }
+		if removeErr := os.Remove(tmpName); removeErr != nil && !os.IsNotExist(removeErr) { err = errors.Join(err, removeErr) }
+	}()
+	if _, err := io.Copy(tmp, in); err != nil { return "", err }
+	if err := tmp.Chmod(0700); err != nil { return "", err }
+	if err := tmp.Sync(); err != nil { return "", err }
+	if err := tmp.Close(); err != nil { return "", err }
+	actual, err := digest(tmpName)
+	if err != nil { return "", err }
+	if actual != sum { return "", fmt.Errorf("extension changed during publication") }
+	if err := os.Rename(tmpName, path); err != nil { return "", err }
+	return path, nil
 }
-

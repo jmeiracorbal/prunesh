@@ -1,46 +1,33 @@
 package plugininstall_test
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/prunesh/prunesh/internal/plugininstall"
-	"github.com/prunesh/prunesh/internal/pluginmanifest"
 	"github.com/prunesh/prunesh/internal/pluginregistry"
-	"github.com/prunesh/prunesh/internal/testhome"
+	_ "github.com/prunesh/prunesh/plugins/git"
 )
 
-// minimalPluginSrc implements the public extension contract.
-const minimalPluginSrc = `package main
-
+const sourceTemplate = `package main
 import (
 	"context"
 	"fmt"
 	"os"
-
 	"github.com/prunesh/prunesh/contract"
 )
-
 type module struct{}
-
-func (module) Name() string { return "date" }
-
+func (module) Name() string { return %q }
 func (module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	return contract.ExecutionPlan{Mode: contract.Capture, Args: req.Args}, nil
 }
-
 func (module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
 	return contract.FilterResult{Output: req.Output}, nil
 }
-
 func main() {
 	if err := contract.Serve(context.Background(), module{}, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -49,241 +36,148 @@ func main() {
 }
 `
 
-// buildLocalPlugin compiles a stub binary and writes prunesh.toml to dir,
-// returning the dir path so it can be passed as Options.LocalDir.
-func buildLocalPlugin(t *testing.T, id, argv0 string) string {
+func localSource(t *testing.T, pkg, name string) string {
 	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil { t.Fatal(err) }
 	dir := t.TempDir()
-
-	srcFile := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(srcFile, []byte(minimalPluginSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	binName := filepath.Base(id)
-	binPath := filepath.Join(dir, binName)
-	out, err := exec.Command("go", "build", "-o", binPath, srcFile).CombinedOutput()
-	if err != nil {
-		t.Fatalf("build stub %s: %v\n%s", id, err, out)
-	}
-
-	manifest := pluginmanifest.Manifest{
-		ID:       id,
-		Command:  argv0,
-		Contract: "stdin/v2",
-		Platforms: []string{
-			fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
-		},
-		PruneshCoreVersion: pluginmanifest.PruneshCoreVersion{
-			Version:    "0.1.0",
-			Constraint: "min",
-		},
-	}
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(manifest); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, pluginmanifest.ManifestFileName), buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mod := "module "+pkg+"\n\ngo 1.26.1\n\nrequire github.com/prunesh/prunesh v0.0.0\nreplace github.com/prunesh/prunesh => "+fmt.Sprintf("%q",root)+"\n"
+	if err := os.WriteFile(filepath.Join(dir,"go.mod"), []byte(mod),0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir,"main.go"), []byte(fmt.Sprintf(sourceTemplate,name)),0644); err != nil { t.Fatal(err) }
 	return dir
 }
 
-func captureStderr(t *testing.T, fn func()) string {
+func active(t *testing.T, command string) *pluginregistry.Record {
 	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := os.Stderr
-	os.Stderr = w
-	fn()
-	_ = w.Close()
-	os.Stderr = old
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
-		t.Fatal(err)
-	}
-	_ = r.Close()
-	return buf.String()
-}
-
-func TestInstallConflictAbortsWithoutReplace(t *testing.T) {
-	testhome.Isolated(t)
-
-	// Install first plugin for argv0 "date".
-	localDir := buildLocalPlugin(t, "acme/date", "date")
-	_, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/acme/date",
-		Version:     "v0.1.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    localDir,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Attempt to install a second plugin for the same argv0 without --replace.
-	localDir2 := buildLocalPlugin(t, "prunesh/date", "date")
-	_, err = plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/prunesh/date",
-		Version:     "v0.2.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    localDir2,
-	})
-	if err == nil {
-		t.Fatal("expected install to abort without --replace")
-	}
-	if !strings.Contains(err.Error(), "acme/date") || !strings.Contains(err.Error(), "--replace") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
 	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	defer db.Close()
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active == nil || active.ID != "acme/date" {
-		t.Fatalf("active filter must remain unchanged: %+v", active)
-	}
+	rec, err := db.Active(command)
+	if err != nil { t.Fatal(err) }
+	return rec
 }
 
-func TestInstallConflictWithReplace(t *testing.T) {
-	testhome.Isolated(t)
+func TestLocalInstallReplaceUninstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME",home)
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	first := localSource(t,"example.com/first","date")
+	second := localSource(t,"example.com/second","date")
+	old, err := plugininstall.Install(first,false)
+	if err != nil { t.Fatal(err) }
+	if old.Argv0!="date" || old.Module!="example.com/first" { t.Fatalf("metadata: %+v",old) }
+	if _,err := os.Stat(filepath.Join(first,"prunesh.toml")); !os.IsNotExist(err) { t.Fatal("manifest unexpectedly created") }
+	repeat,err:=plugininstall.Install(first,false)
+	if err!=nil || repeat.BinaryPath!=old.BinaryPath || !repeat.InstalledAt.Equal(old.InstalledAt) { t.Fatalf("repeat: %+v, %v",repeat,err) }
+	if _,err:=plugininstall.Install(second,false);err==nil || !strings.Contains(err.Error(),"--replace") { t.Fatalf("implicit replace: %v",err) }
+	if got:=active(t,"date");got==nil || got.BinaryPath!=old.BinaryPath { t.Fatalf("active changed: %+v",got) }
+	updated,err:=plugininstall.Install(second,true)
+	if err!=nil { t.Fatal(err) }
+	if updated.Module!="example.com/second" { t.Fatalf("updated: %+v",updated) }
+	if _,err:=os.Stat(old.BinaryPath);!os.IsNotExist(err) { t.Fatalf("old executable remains: %v",err) }
+	for i:=0;i<2;i++ { if err:=plugininstall.Uninstall("date");err!=nil { t.Fatal(err) } }
+	if active(t,"date")!=nil { t.Fatal("previous extension promoted") }
+	if _,err:=os.Stat(filepath.Join(home,".prunesh","extensions"));!os.IsNotExist(err) { t.Fatalf("artifacts remain: %v",err) }
+}
 
-	localDir := buildLocalPlugin(t, "acme/date", "date")
-	if _, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/acme/date",
-		Version:     "v0.1.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    localDir,
-	}); err != nil {
-		t.Fatal(err)
+func TestBuiltinRequiresExplicitReplace(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/custom-git","git")
+	if _,err:=plugininstall.Install(dir,false);err==nil || !strings.Contains(err.Error(),"--replace") { t.Fatalf("builtin override accepted: %v",err) }
+	if active(t,"git")!=nil { t.Fatal("builtin was overridden") }
+	rec,err:=plugininstall.Install(dir,true)
+	if err!=nil || rec.Argv0!="git" { t.Fatalf("replace: %+v, %v",rec,err) }
+	if _,err:=plugininstall.Install(dir,false);err!=nil { t.Fatal(err) }
+	if err:=plugininstall.Uninstall("git");err!=nil { t.Fatal(err) }
+	if active(t,"git")!=nil { t.Fatal("external assignment survives uninstall") }
+}
+
+func TestInvalidExtensionDoesNotChangeAssignment(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/valid","date")
+	old,err:=plugininstall.Install(dir,false)
+	if err!=nil { t.Fatal(err) }
+	if err:=os.WriteFile(filepath.Join(dir,"main.go"),[]byte("package main\nfunc main() {}\n"),0644);err!=nil { t.Fatal(err) }
+	if _,err:=plugininstall.Install(dir,true);err==nil { t.Fatal("invalid extension installed") }
+	got:=active(t,"date")
+	if got==nil || got.BinaryPath!=old.BinaryPath { t.Fatalf("assignment changed: %+v",got) }
+	if _,err:=os.Stat(old.BinaryPath);err!=nil { t.Fatal(err) }
+}
+
+func TestUninstallWaitsForInvocation(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/leased","date")
+	rec,err:=plugininstall.Install(dir,false)
+	if err!=nil { t.Fatal(err) }
+	lease,err:=pluginregistry.Lock(false)
+	if err!=nil { t.Fatal(err) }
+	done:=make(chan error,1)
+	go func(){done<-plugininstall.Uninstall("date")}()
+	select {
+	case err:=<-done: lease.Close(); t.Fatalf("uninstall ignored invocation lease: %v",err)
+	case <-time.After(100*time.Millisecond):
 	}
+	if _,err:=os.Stat(rec.BinaryPath);err!=nil { lease.Close(); t.Fatal(err) }
+	if err:=lease.Close();err!=nil { t.Fatal(err) }
+	select {
+	case err:=<-done: if err!=nil { t.Fatal(err) }
+	case <-time.After(5*time.Second): t.Fatal("uninstall did not finish")
+	}
+	if _,err:=os.Stat(rec.BinaryPath);!os.IsNotExist(err) { t.Fatalf("executable remains: %v",err) }
+}
 
-	localDir2 := buildLocalPlugin(t, "prunesh/date", "date")
-	stderr := captureStderr(t, func() {
-		if _, err := plugininstall.Install(plugininstall.Options{
-			Module:      "github.com/prunesh/date",
-			Version:     "v0.2.0",
-			CoreVersion: "0.11.0",
-			LocalDir:    localDir2,
-			Replace:     true,
-		}); err != nil {
-			t.Fatal(err)
+func TestInstallDoesNotCallPrepareOrFilter(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/no-probe","date")
+	src:=fmt.Sprintf(sourceTemplate,"date")
+	src=strings.Replace(src,"return contract.ExecutionPlan{Mode: contract.Capture, Args: req.Args}, nil","panic(\"Prepare must not run during installation\")",1)
+	src=strings.Replace(src,"return contract.FilterResult{Output: req.Output}, nil","panic(\"Filter must not run during installation\")",1)
+	if err:=os.WriteFile(filepath.Join(dir,"main.go"),[]byte(src),0644);err!=nil { t.Fatal(err) }
+	if _,err:=plugininstall.Install(dir,false);err!=nil { t.Fatal(err) }
+}
+
+func TestListReconcilesUnreferencedArtifacts(t *testing.T) {
+	home:=t.TempDir()
+	t.Setenv("HOME",home)
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	dir:=localSource(t,"example.com/recover","date")
+	rec,err:=plugininstall.Install(dir,false)
+	if err!=nil { t.Fatal(err) }
+	orphan:=filepath.Join(filepath.Dir(rec.BinaryPath),".install-interrupted")
+	if err:=os.WriteFile(orphan,[]byte("partial"),0600);err!=nil { t.Fatal(err) }
+	recs,err:=plugininstall.List()
+	if err!=nil || len(recs)!=1 { t.Fatalf("list: %+v, %v",recs,err) }
+	if _,err:=os.Stat(orphan);!os.IsNotExist(err) { t.Fatalf("orphan survives reconciliation: %v",err) }
+	if _,err:=os.Stat(rec.BinaryPath);err!=nil { t.Fatal(err) }
+}
+
+func TestFailedBuildLeavesNoStagingArtifacts(t *testing.T) {
+	t.Setenv("HOME",t.TempDir())
+	t.Setenv("GOPROXY","off")
+	t.Setenv("GOSUMDB","off")
+	stageRoot:=t.TempDir()
+	t.Setenv("TMPDIR",stageRoot)
+	t.Setenv("TMP",stageRoot)
+	t.Setenv("TEMP",stageRoot)
+	dir:=localSource(t,"example.com/broken","date")
+	if err:=os.WriteFile(filepath.Join(dir,"main.go"),[]byte("package main\nthis does not compile\n"),0644);err!=nil { t.Fatal(err) }
+	if _,err:=plugininstall.Install(dir,false);err==nil { t.Fatal("failed build accepted") }
+	entries,err:=os.ReadDir(stageRoot)
+	if err!=nil { t.Fatal(err) }
+	for _,entry:=range entries {
+		if strings.HasPrefix(entry.Name(),"prunesh-install-") {
+			t.Fatalf("staging directory remains: %s",entry.Name())
 		}
-	})
-	if !strings.Contains(stderr, "replacing active filter") {
-		t.Fatalf("expected replace notice on stderr, got %q", stderr)
 	}
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active == nil || active.ID != "prunesh/date" {
-		t.Fatalf("active filter: %+v", active)
-	}
-	got, err := db.Get("acme/date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil {
-		t.Fatal("previous filter must remain installed but inactive")
-	}
-}
-
-func TestUninstallRemovesInstallDir(t *testing.T) {
-	testhome.Isolated(t)
-
-	localDir := buildLocalPlugin(t, "prunesh/date", "date")
-	rec, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/prunesh/date",
-		Version:     "v0.2.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    localDir,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	installDir := filepath.Dir(rec.BinaryPath)
-	if _, err := os.Stat(installDir); err != nil {
-		t.Fatalf("install dir missing before uninstall: %v", err)
-	}
-
-	removed, err := plugininstall.Uninstall(rec.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if removed.ID != rec.ID {
-		t.Fatalf("removed id %q", removed.ID)
-	}
-	if _, err := os.Stat(installDir); !os.IsNotExist(err) {
-		t.Fatalf("install dir still present after uninstall: %v", err)
-	}
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active != nil {
-		t.Fatalf("expected no active filter, got %+v", active)
-	}
-}
-
-func TestUninstallPromotesPreviousFilter(t *testing.T) {
-	testhome.Isolated(t)
-
-	olderDir := buildLocalPlugin(t, "acme/date", "date")
-	older, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/acme/date",
-		Version:     "v0.1.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    olderDir,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	newerDir := buildLocalPlugin(t, "prunesh/date", "date")
-	newer, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/prunesh/date",
-		Version:     "v0.2.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    newerDir,
-		Replace:     true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := plugininstall.Uninstall(newer.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active == nil || active.ID != older.ID {
-		t.Fatalf("active filter: %+v", active)
-	}
+	if active(t,"date")!=nil { t.Fatal("failed build registered") }
 }

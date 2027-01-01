@@ -12,145 +12,34 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestInstallAndActive(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
+func TestExplicitAssignment(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	defer db.Close()
-
-	rec := pluginregistry.Record{
-		ID:           "prunesh/date",
-		Module:       "github.com/prunesh/date",
-		Version:      "v0.11.0",
-		Argv0:        "date",
-		Contract:     "subprocess/v1",
-		BinaryPath:   filepath.Join(home, "date"),
-		ManifestPath: filepath.Join(home, "prunesh.toml"),
-		InstalledAt:  time.Now(),
+	first := pluginregistry.Record{
+		Module: "example.com/first", Version: "v0.1.0", Argv0: "date",
+		Contract: "stdin/v2", BinaryPath: "/tmp/first", InstalledAt: time.Unix(1000, 0),
 	}
-	if err := db.Install(rec); err != nil {
-		t.Fatal(err)
-	}
+	if err := db.Activate(first, false); err != nil { t.Fatal(err) }
+	repeat := first
+	repeat.InstalledAt = time.Unix(2000, 0)
+	if err := db.Activate(repeat, false); err != nil { t.Fatal(err) }
 	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || active == nil || !active.InstalledAt.Equal(first.InstalledAt) { t.Fatalf("idempotent assignment: %+v, %v", active, err) }
+	second := first
+	second.Module, second.BinaryPath = "example.com/second", "/tmp/second"
+	if err := db.Activate(second, false); err == nil { t.Fatal("implicit replacement accepted") }
+	active, err = db.Active("date")
+	if err != nil || active == nil || active.Module != first.Module { t.Fatalf("active changed: %+v, %v", active, err) }
+	if err := db.Activate(second, true); err != nil { t.Fatal(err) }
+	records, err := db.List()
+	if err != nil || len(records) != 1 || records[0].Module != second.Module { t.Fatalf("assignment: %+v, %v", records, err) }
+	for i := 0; i < 2; i++ {
+		if err := db.Uninstall("date"); err != nil { t.Fatal(err) }
 	}
-	if active == nil || active.ID != rec.ID {
-		t.Fatalf("active plugin: %+v", active)
-	}
-	got, err := db.Get(rec.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got == nil || got.ID != rec.ID {
-		t.Fatalf("get plugin: %+v", got)
-	}
-}
-
-func TestUninstallRemovesFilter(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	rec := pluginregistry.Record{
-		ID:           "prunesh/date",
-		Module:       "github.com/prunesh/date",
-		Version:      "v0.11.0",
-		Argv0:        "date",
-		Contract:     "subprocess/v1",
-		BinaryPath:   filepath.Join(home, "date"),
-		ManifestPath: filepath.Join(home, "prunesh.toml"),
-		InstalledAt:  time.Now(),
-	}
-	if err := db.Install(rec); err != nil {
-		t.Fatal(err)
-	}
-	removed, err := db.Uninstall(rec.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if removed.ID != rec.ID {
-		t.Fatalf("removed id %q", removed.ID)
-	}
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active != nil {
-		t.Fatalf("expected no active plugin, got %+v", active)
-	}
-}
-
-func TestUninstallPromotesPreviousActive(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	older := pluginregistry.Record{
-		ID:           "acme/date",
-		Module:       "github.com/acme/date",
-		Version:      "v0.1.0",
-		Argv0:        "date",
-		Contract:     "subprocess/v1",
-		BinaryPath:   filepath.Join(home, "acme-date"),
-		ManifestPath: filepath.Join(home, "acme-prunesh.toml"),
-		InstalledAt:  time.Now().Add(-time.Hour),
-	}
-	newer := pluginregistry.Record{
-		ID:           "prunesh/date",
-		Module:       "github.com/prunesh/date",
-		Version:      "v0.11.0",
-		Argv0:        "date",
-		Contract:     "subprocess/v1",
-		BinaryPath:   filepath.Join(home, "date"),
-		ManifestPath: filepath.Join(home, "prunesh.toml"),
-		InstalledAt:  time.Now(),
-	}
-	if err := db.Install(older); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Install(newer); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Uninstall(newer.ID); err != nil {
-		t.Fatal(err)
-	}
-	active, err := db.Active("date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if active == nil || active.ID != older.ID {
-		t.Fatalf("active plugin: %+v", active)
-	}
-}
-
-func TestUninstallMissing(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	db, err := pluginregistry.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	if _, err := db.Uninstall("missing/date"); err == nil {
-		t.Fatal("expected error for missing plugin")
-	}
+	active, err = db.Active("date")
+	if err != nil || active != nil { t.Fatalf("uninstall promoted an old extension: %+v, %v", active, err) }
 }
 
 func TestMigrateFromFiltersTable(t *testing.T) {
@@ -190,7 +79,7 @@ func TestMigrateFromFiltersTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recs) != 1 || recs[0].ID != "prunesh/date" {
+	if len(recs) != 1 || recs[0].Argv0 != "date" {
 		t.Fatalf("expected 1 migrated plugin, got %+v", recs)
 	}
 }
@@ -237,7 +126,7 @@ func TestMigrateLegacyMigrationMetadata(t *testing.T) {
 		db.Close()
 		t.Fatal(err)
 	}
-	if len(recs) != 1 || recs[0].ID != "prunesh/date" {
+	if len(recs) != 1 || recs[0].Argv0 != "date" {
 		db.Close()
 		t.Fatalf("expected existing plugin to survive metadata upgrade, got %+v", recs)
 	}
@@ -333,4 +222,30 @@ func TestChecksumMismatchErrors(t *testing.T) {
 	if !strings.Contains(err.Error(), "checksum changed") {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func TestMigrationConsolidatesLegacyStack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".prunesh")
+	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	raw, err := sql.Open("sqlite", filepath.Join(dir, "plugins.db"))
+	if err != nil { t.Fatal(err) }
+	_, err = raw.Exec(`
+		CREATE TABLE plugins (id TEXT PRIMARY KEY, module TEXT NOT NULL, version TEXT NOT NULL,
+		argv0 TEXT NOT NULL, contract TEXT NOT NULL, binary_path TEXT NOT NULL,
+		manifest_path TEXT NOT NULL, installed_at INTEGER NOT NULL);
+		INSERT INTO plugins VALUES ('older/date','example.com/older','v1.0.0','date','stdin/v1','/tmp/older','/tmp/manifest',1000);
+		INSERT INTO plugins VALUES ('newer/date','example.com/newer','v1.0.0','date','stdin/v2','/tmp/newer','/tmp/manifest',2000);
+	`)
+	raw.Close()
+	if err != nil { t.Fatal(err) }
+	db, err := pluginregistry.Open()
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	records, err := db.List()
+	if err != nil || len(records) != 1 || records[0].Module != "example.com/newer" { t.Fatalf("migration: %+v, %v", records, err) }
+	if err := db.Uninstall("date"); err != nil { t.Fatal(err) }
+	active, err := db.Active("date")
+	if err != nil || active != nil { t.Fatalf("legacy promotion: %+v, %v", active, err) }
 }

@@ -2,31 +2,20 @@ package plugininstall
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-
 	"github.com/prunesh/prunesh/internal/pluginregistry"
 )
 
-// Uninstall removes a filter by full id and deletes its install directory.
-func Uninstall(id string) (*pluginregistry.Record, error) {
-	if id == "" {
-		return nil, fmt.Errorf("id is empty")
-	}
+// Uninstall removes the external assignment for the named command. Repeating
+// the operation is safe; no previously installed extension is promoted.
+func Uninstall(command string) error {
+	if command == "" { return fmt.Errorf("command is required") }
+	lease, err := pluginregistry.Lock(true)
+	if err != nil { return err }
+	defer lease.Close()
 	db, err := pluginregistry.Open()
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return err }
 	defer db.Close()
-
-	rec, err := db.Uninstall(id)
-	if err != nil {
-		return nil, err
-	}
-
-	installDir := filepath.Dir(rec.BinaryPath)
-	if err := os.RemoveAll(installDir); err != nil {
-		return rec, fmt.Errorf("remove %s: %w", installDir, err)
-	}
-	return rec, nil
+	if err := db.Uninstall(command); err != nil { return err }
+	if err := collect(db); err != nil { return fmt.Errorf("extension unassigned but cleanup failed: %w", err) }
+	return nil
 }

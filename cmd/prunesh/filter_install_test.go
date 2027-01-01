@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/prunesh/prunesh/internal/proxy"
-	"github.com/prunesh/prunesh/internal/testhome"
 )
 
 func captureProxyStdout(t *testing.T, fn func() int) string {
@@ -33,11 +32,7 @@ func captureProxyStdout(t *testing.T, fn func() int) string {
 }
 
 func TestFilterInstallAndProxyDate(t *testing.T) {
-	home := installTestDatePlugin(t)
-	_ = home
-
-	// Verify that testhome.Isolated isolated the home so the plugin is visible.
-	_ = testhome.Isolated
+	installTestDatePlugin(t)
 
 	out := captureProxyStdout(t, func() int { return proxy.Run("date", nil) })
 	if len(out) < 20 {

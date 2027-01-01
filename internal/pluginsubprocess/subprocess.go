@@ -95,38 +95,13 @@ func (m *Module) call(ctx context.Context, req contract.Request) (contract.Respo
 	return res, nil
 }
 
-// ContractCheck validates protocol, command identity and both required operations.
-func ContractCheck(binaryPath, name string) error {
-	if binaryPath == "" || name == "" {
-		return fmt.Errorf("binary path and command are required")
+// Inspect negotiates the protocol and reads the command identity. The SDK
+// requires the complete Module interface at compile time. No synthetic command
+// arguments are sent to the module during installation; the proxy validates
+// each real operation when invoked.
+func Inspect(binaryPath string) (contract.Description, error) {
+	if binaryPath == "" {
+		return contract.Description{}, fmt.Errorf("binary path is required")
 	}
-	ctx := context.Background()
-	m := NewModule(name, binaryPath)
-	desc, err := m.describe(ctx)
-	if err != nil {
-		return fmt.Errorf("describe: %w", err)
-	}
-	if desc.Name != name {
-		return fmt.Errorf("extension command %q does not match %q", desc.Name, name)
-	}
-	req := contract.PrepareRequest{Args: []string{"probe"}}
-	plan, err := m.Prepare(ctx, req)
-	if err != nil {
-		return fmt.Errorf("prepare: %w", err)
-	}
-	_, err = m.Filter(ctx, contract.FilterRequest{Args: plan.Args, Output: "prunesh-contract-probe", ExitCode: 0})
-	if err != nil {
-		return fmt.Errorf("filter: %w", err)
-	}
-	return nil
-}
-
-// BinaryNameFromID derives the installed binary filename from a filter id.
-func BinaryNameFromID(id string) string {
-	for i := len(id) - 1; i >= 0; i-- {
-		if id[i] == '/' {
-			return id[i+1:]
-		}
-	}
-	return id
+	return NewModule("extension", binaryPath).describe(context.Background())
 }

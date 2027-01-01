@@ -61,12 +61,13 @@ stripping, line caps. No model calls, no semantic compression.
 
 See the README section **Adding a built-in module** for a minimal skeleton.
 
-## Community plugins
+## Community extensions
 
-External extensions implement the same public Go interface and use `contract.Serve` for the `stdin/v2` transport.
-
-- Authoring: [Writing a plugin](https://github.com/prunesh/prunesh#writing-a-plugin)
-- Publish flow: publish a GitHub release with the binary and a `prunesh.toml`; install with `prunesh plugin install github.com/<user>/<repo>@<version>`
+Build a Go main package that implements `contract.Module` and uses
+`contract.Serve`. Test it locally with `prunesh plugin install ./your-package`.
+To distribute it remotely, publish a versioned Go module containing the
+executable package. No precompiled releases or separate metadata files are
+required. See the README for the extension contract and installation commands.
 
 ## Version bumps (maintainers)
 

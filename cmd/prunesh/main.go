@@ -45,8 +45,8 @@ Usage:
   prunesh <module> [args...]         Run a registered command through the proxy
   prunesh mcp-scan                   List tools from all MCP servers, suggest passthrough prefixes
   prunesh gain                       Show token savings analytics
-  prunesh plugin install <mod@ver> [--replace]  Install an external plugin (go dependency)
-  prunesh plugin uninstall <id>      Remove an installed plugin by full id
+  prunesh plugin install <origin> [--replace]   Install a Go extension
+  prunesh plugin uninstall <command> Remove an extension
   prunesh plugin list                List installed plugins (active marked)
   prunesh update [--check] [--yes]   Check for updates; prompt to install if one is available
   prunesh version                    Print version
