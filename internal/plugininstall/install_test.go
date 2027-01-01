@@ -1,1 +1,0 @@
-package plugininstall_test

@@ -164,31 +164,33 @@ All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and pa
 | `python` / `python3` | `python`, `python3` | Shares filters for `-m pytest` and `-m pip` |
 | `gain` | — | SQLite analytics: recorded on each proxy run |
 
-## Plugins
+## External extensions
 
-Install external plugins by Go module reference.
+Install a local Go executable package or a versioned Go executable package:
 
 ```bash
-# Install a versioned module
-prunesh plugin install github.com/prunesh/prunesh-date@v0.3.0
-
-# Install with replace (when another plugin already handles the same command)
-prunesh plugin install github.com/prunesh/prunesh-date@v0.3.0 --replace
-
+prunesh plugin install ./custom-docker --replace
+prunesh plugin install example.com/project/custom-date@v1.0.0
 prunesh plugin list
-prunesh plugin uninstall prunesh/date
+prunesh plugin uninstall docker
 ```
 
-| Command | Description |
-|---|---|
-| `plugin install <module@version>` | Direct Go module install (requires full path e.g. `github.com/…`) |
-| `plugin install … --replace` | Required when another plugin is already active for the same command |
-| `plugin list` | List installed plugins; marks the active one per command |
-| `plugin uninstall <id>` | Remove by full id (e.g. `prunesh/date`); deletes `~/.prunesh/plugins/<id>/` |
+Use `--replace` to replace a builtin or an extension from another package.
+Reinstalling the same package updates its assignment. Uninstalling a command
+removes its external assignment and restores the builtin if one exists.
+No previous extension is automatically promoted.
 
-**Conflict policy:** if `acme/date` is active for `date`, installing `prunesh/date` aborts unless you pass `--replace`. With `--replace`, the new plugin becomes active; the previous one stays installed but inactive. To switch back: reinstall with `--replace`.
-
-Uninstalling the active plugin promotes the most recently installed survivor, or falls back to the built-in module when one exists.
+Go must be installed. Local sources need no repository or credentials.
+Remote packages use existing Go and Git credentials. With the default public
+proxy configuration, explicitly requested remote origins are resolved directly:
+the repository (or vanity host) is scoped out of public proxy and checksum
+services for that installation only. A configured custom proxy is preserved.
+No global Go settings are changed. Private repositories still require access
+credentials when the host requires them.
+The executable's Go metadata and SDK declaration supply the package, version,
+command and protocol; no additional manifest or catalog registration is needed.
+Use the path of the actual Go main package. Install only extensions you trust:
+they run with your user's permissions.
 
 ### Writing an extension
 
@@ -269,9 +271,9 @@ prunesh json-merge <file>                Deep-merge JSON from stdin into an agen
 prunesh <module> [args...]               Proxy: run a registered command through prunesh
 prunesh mcp-scan                         List MCP server tools, suggest passthrough prefixes
 prunesh gain                             Token savings analytics
-prunesh plugin install <mod@ver> [--replace]  Install directly from a Go module
-prunesh plugin uninstall <id>            Remove an installed plugin by full id
-prunesh plugin list                      List installed plugins (active marked)
+prunesh plugin install <origin> [--replace]   Install a Go extension
+prunesh plugin uninstall <command>        Remove an extension
+prunesh plugin list                      List installed extensions
 prunesh update [--check] [--yes]         Check for and install updates
 prunesh version                          Print version
 ```
@@ -300,10 +302,9 @@ prunesh/
 │   ├── projectmarker/      # .prunesh marker read/write (prunesh init)
 │   ├── storage/            # resolves ~/.prunesh data directory
 │   ├── updatecheck/        # periodic update detection and notice
-│   ├── pluginregistry/     # SQLite DB for installed plugins
+│   ├── pluginregistry/     # SQLite DB for active command assignments
 │   ├── pluginsubprocess/   # stdin/v2 protocol transport
-│   ├── plugininstall/      # download, validate, install plugin binaries
-│   └── pluginmanifest/     # prunesh.toml manifest parsing and validation
+│   └── plugininstall/      # compile and activate Go extensions
 ├── plugins/                # built-in modules (compiled into the binary)
 └── integrations/
     ├── claude/             # Claude Code plugin (hooks + scripts)

@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -24,7 +26,7 @@ var migrationsFS embed.FS
 var migrationFileRe = regexp.MustCompile(`^(\d{4})-[a-z0-9][a-z0-9-]*\.sql$`)
 
 // expectedColumns lists the columns the plugins table must have after all migrations.
-var expectedColumns = []string{"id", "module", "version", "argv0", "contract", "binary_path", "manifest_path", "installed_at"}
+var expectedColumns = []string{"module", "version", "argv0", "contract", "binary_path", "installed_at"}
 
 const metaDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
     version    TEXT PRIMARY KEY,
@@ -35,122 +37,139 @@ const metaDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 
 // Record is one installed plugin.
 type Record struct {
-	ID           string
 	Module       string
 	Version      string
 	Argv0        string
 	Contract     string
 	BinaryPath   string
-	ManifestPath string
 	InstalledAt  time.Time
 }
 
-// DB manages the plugins database.
+// DB owns the registry connection and the filesystem lease for its lifetime.
 type DB struct {
 	db *sql.DB
+	lease *os.File
+	root string
+	writable bool
 }
 
-// Open opens or creates ~/.prunesh/plugins.db and applies pending migrations.
-func Open() (*DB, error) {
+// Open provides a shared read session. Schema and layout upgrades happen once
+// under the schema lock before any session can observe the new registry.
+func Open() (*DB, error) { return open(false) }
+
+// OpenWrite owns an exclusive mutation session and reconciles abandoned files.
+func OpenWrite() (*DB, error) { return open(true) }
+
+func open(write bool) (*DB, error) {
 	dir, err := storage.Dir()
-	if err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "plugins.db"))
-	if err != nil {
-		return nil, err
-	}
-	if err := applyMigrations(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("migrate plugins.db: %w", err)
-	}
-	return &DB{db: db}, nil
+	if err != nil { return nil, err }
+	lease, err := lockNamed(dir, "plugins.lock", write)
+	if err != nil { return nil, err }
+	store, err := openLocked(dir, lease, write)
+	if err != nil { return nil, errors.Join(err, lease.Close()) }
+	return store, nil
 }
 
-func (d *DB) Close() { d.db.Close() }
+func openLocked(dir string, lease *os.File, write bool) (*DB, error) {
+	schema, err := lockNamed(dir, "plugins-schema.lock", true)
+	if err != nil { return nil, err }
+	defer schema.Close()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "plugins.db"))
+	if err != nil { return nil, err }
+	store := &DB{db:db, lease:lease, root:filepath.Join(dir,"extensions"), writable:write}
+	if err := applyMigrations(db); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate plugins.db: %w", err), db.Close())
+	}
+	if err := store.migrateLegacy(filepath.Join(dir,"plugins")); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate extension files: %w", err), db.Close())
+	}
+	if write {
+		if err := store.Collect(); err != nil { return nil, errors.Join(err, db.Close()) }
+	}
+	return store,nil
+}
 
-// Install records a plugin, replacing any previous install with the same id.
-func (d *DB) Install(rec Record) error {
-	if rec.ID == "" || rec.Module == "" || rec.Version == "" || rec.Argv0 == "" {
+func (d *DB) Close() error { return errors.Join(d.db.Close(), d.lease.Close()) }
+
+func (d *DB) requireWrite() error {
+	if !d.writable { return fmt.Errorf("extension registry requires a write session") }
+	return nil
+}
+
+// Activate atomically assigns a single extension to a command.
+// An existing extension may be updated from the same package; replacing another
+// package requires explicit authorization.
+func (d *DB) Activate(rec Record, replace bool) error {
+	if err := d.requireWrite(); err != nil { return err }
+	if rec.Module == "" || rec.Version == "" || rec.Argv0 == "" || rec.Contract == "" || rec.BinaryPath == "" {
 		return fmt.Errorf("incomplete plugin record")
 	}
-	if rec.BinaryPath == "" || rec.ManifestPath == "" {
-		return fmt.Errorf("incomplete plugin record")
-	}
-	_, err := d.db.Exec(`
-		INSERT INTO plugins (id, module, version, argv0, contract, binary_path, manifest_path, installed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
+	result, err := d.db.Exec(`
+		INSERT INTO plugins (module, version, argv0, contract, binary_path, installed_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(argv0) DO UPDATE SET
 			module=excluded.module,
 			version=excluded.version,
-			argv0=excluded.argv0,
 			contract=excluded.contract,
 			binary_path=excluded.binary_path,
-			manifest_path=excluded.manifest_path,
-			installed_at=excluded.installed_at
-	`, rec.ID, rec.Module, rec.Version, rec.Argv0, rec.Contract, rec.BinaryPath, rec.ManifestPath, rec.InstalledAt.Unix())
+			installed_at=CASE WHEN plugins.module=excluded.module AND plugins.version=excluded.version
+				AND plugins.contract=excluded.contract AND plugins.binary_path=excluded.binary_path
+				THEN plugins.installed_at ELSE excluded.installed_at END
+		WHERE plugins.module=excluded.module OR ?
+	`, rec.Module, rec.Version, rec.Argv0, rec.Contract, rec.BinaryPath, rec.InstalledAt.Unix(), replace)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("an extension already handles %q; use --replace", rec.Argv0)
+	}
+	return nil
+}
+
+// Uninstall removes the command's assignment without promoting another extension.
+func (d *DB) Uninstall(command string) error {
+	if err := d.requireWrite(); err != nil { return err }
+	if command == "" {
+		return fmt.Errorf("command is empty")
+	}
+	_, err := d.db.Exec(`DELETE FROM plugins WHERE argv0 = ?`, command)
 	return err
 }
 
-// Get returns one installed plugin by id.
-func (d *DB) Get(id string) (*Record, error) {
-	if id == "" {
-		return nil, fmt.Errorf("id is empty")
-	}
-	row := d.db.QueryRow(`
-		SELECT id, module, version, argv0, contract, binary_path, manifest_path, installed_at
-		FROM plugins WHERE id = ?
-	`, id)
+type scanner interface {
+	Scan(...any) error
+}
+
+func scanRecord(row scanner) (*Record, error) {
 	var rec Record
 	var ts int64
-	if err := row.Scan(&rec.ID, &rec.Module, &rec.Version, &rec.Argv0, &rec.Contract, &rec.BinaryPath, &rec.ManifestPath, &ts); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
+	if err := row.Scan(&rec.Module, &rec.Version, &rec.Argv0, &rec.Contract, &rec.BinaryPath, &ts); err != nil {
 		return nil, err
 	}
 	rec.InstalledAt = time.Unix(ts, 0)
 	return &rec, nil
 }
 
-// Uninstall removes a plugin by id.
-func (d *DB) Uninstall(id string) (*Record, error) {
-	rec, err := d.Get(id)
-	if err != nil {
-		return nil, err
-	}
-	if rec == nil {
-		return nil, fmt.Errorf("plugin %q is not installed", id)
-	}
-	if _, err := d.db.Exec(`DELETE FROM plugins WHERE id = ?`, id); err != nil {
-		return nil, err
-	}
-	return rec, nil
-}
-
-// Active returns the most recently installed plugin for argv0.
+// Active returns the single explicitly assigned external implementation.
 func (d *DB) Active(argv0 string) (*Record, error) {
-	row := d.db.QueryRow(`
-		SELECT id, module, version, argv0, contract, binary_path, manifest_path, installed_at
-		FROM plugins WHERE argv0 = ? ORDER BY installed_at DESC LIMIT 1
-	`, argv0)
-	var rec Record
-	var ts int64
-	if err := row.Scan(&rec.ID, &rec.Module, &rec.Version, &rec.Argv0, &rec.Contract, &rec.BinaryPath, &rec.ManifestPath, &ts); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
-		return nil, err
+	rec, err := scanRecord(d.db.QueryRow(`
+		SELECT module, version, argv0, contract, binary_path, installed_at
+		FROM plugins WHERE argv0 = ?
+	`, argv0))
+	if err == sql.ErrNoRows {
+		return nil, nil
 	}
-	rec.InstalledAt = time.Unix(ts, 0)
-	return &rec, nil
+	return rec, err
 }
 
-// List returns all installed plugins ordered by argv0 and install time.
 func (d *DB) List() ([]Record, error) {
 	rows, err := d.db.Query(`
-		SELECT id, module, version, argv0, contract, binary_path, manifest_path, installed_at
-		FROM plugins ORDER BY argv0, installed_at DESC
+		SELECT module, version, argv0, contract, binary_path, installed_at
+		FROM plugins ORDER BY argv0
 	`)
 	if err != nil {
 		return nil, err
@@ -158,13 +177,11 @@ func (d *DB) List() ([]Record, error) {
 	defer rows.Close()
 	var out []Record
 	for rows.Next() {
-		var rec Record
-		var ts int64
-		if err := rows.Scan(&rec.ID, &rec.Module, &rec.Version, &rec.Argv0, &rec.Contract, &rec.BinaryPath, &rec.ManifestPath, &ts); err != nil {
+		rec, err := scanRecord(rows)
+		if err != nil {
 			return nil, err
 		}
-		rec.InstalledAt = time.Unix(ts, 0)
-		out = append(out, rec)
+		out = append(out, *rec)
 	}
 	return out, rows.Err()
 }
@@ -270,45 +287,33 @@ func ensureMigrationMetadata(db *sql.DB) (bool, error) {
 }
 
 func runMigration(db *sql.DB, f migrationFile) error {
-	// Mark dirty before starting so a crash is detectable on next open.
-	if _, err := db.Exec(
-		`INSERT INTO schema_migrations (version, checksum, dirty) VALUES (?, ?, 1)
-		 ON CONFLICT(version) DO UPDATE SET dirty=1`,
-		f.version, f.checksum,
-	); err != nil {
-		return fmt.Errorf("mark dirty %s: %w", f.version, err)
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin migration %s: %w", f.version, err)
 	}
-	shouldRun, err := guardPasses(db, f.content)
+	defer tx.Rollback()
+	shouldRun, err := guardPasses(tx, f.content)
 	if err != nil {
 		return fmt.Errorf("migration %s guard: %w", f.version, err)
 	}
 	if shouldRun {
-		tx, err := db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration %s: %w", f.version, err)
-		}
 		if _, err := tx.Exec(f.content); err != nil {
-			_ = tx.Rollback()
 			return fmt.Errorf("apply migration %s: %w", f.version, err)
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration %s: %w", f.version, err)
-		}
 	}
-	// Clear dirty flag.
-	if _, err := db.Exec(
-		`UPDATE schema_migrations SET dirty=0, applied_at=datetime('now') WHERE version=?`,
-		f.version,
-	); err != nil {
-		return fmt.Errorf("clear dirty %s: %w", f.version, err)
+	if _, err := tx.Exec(`
+		INSERT INTO schema_migrations (version, checksum, dirty) VALUES (?, ?, 0)
+		ON CONFLICT(version) DO UPDATE SET checksum=excluded.checksum, dirty=0, applied_at=datetime('now')
+	`, f.version, f.checksum); err != nil {
+		return fmt.Errorf("record migration %s: %w", f.version, err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 // validateSchema confirms the plugins table exists with all expected columns.
 func validateSchema(db *sql.DB) error {
 	var count int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='plugins'`).Scan(&count)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='plugins'`).Scan(&count); err != nil { return err }
 	if count == 0 {
 		return fmt.Errorf("schema invalid: plugins table missing")
 	}
@@ -318,6 +323,7 @@ func validateSchema(db *sql.DB) error {
 	}
 	defer rows.Close()
 	cols := map[string]bool{}
+	commandPK := false
 	for rows.Next() {
 		var cid int
 		var name, typ string
@@ -328,6 +334,14 @@ func validateSchema(db *sql.DB) error {
 			return err
 		}
 		cols[name] = true
+		if name == "argv0" && pk == 1 && notNull == 1 {
+			commandPK = true
+		} else if pk != 0 {
+			return fmt.Errorf("schema invalid: unexpected primary key column %s", name)
+		}
+	}
+	if !commandPK || len(cols) != len(expectedColumns) {
+		return fmt.Errorf("schema invalid: expected a single command primary key and current columns")
 	}
 	for _, col := range expectedColumns {
 		if !cols[col] {
@@ -367,7 +381,7 @@ func loadMigrationFiles() ([]migrationFile, error) {
 
 // guardPasses evaluates the optional -- prunesh:when-table-exists <table> guard.
 // If no guard is present, the migration always runs.
-func guardPasses(db *sql.DB, content string) (bool, error) {
+func guardPasses(db *sql.Tx, content string) (bool, error) {
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "-- prunesh:when-table-exists ") {
@@ -378,7 +392,7 @@ func guardPasses(db *sql.DB, content string) (bool, error) {
 			return false, fmt.Errorf("invalid guard: empty table name")
 		}
 		var count int
-		_ = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&count)
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&count); err != nil { return false, err }
 		return count > 0, nil
 	}
 	return true, nil

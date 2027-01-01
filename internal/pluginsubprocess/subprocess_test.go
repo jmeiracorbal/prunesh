@@ -65,11 +65,9 @@ func buildBinary(t *testing.T, src string) string {
 
 func TestContractAndExplicitErrors(t *testing.T) {
 	bin := buildBinary(t, compliantSrc)
-	if err := pluginsubprocess.ContractCheck(bin, "example"); err != nil {
-		t.Fatal(err)
-	}
-	if err := pluginsubprocess.ContractCheck(bin, "other"); err == nil {
-		t.Fatal("mismatched command accepted")
+	desc, err := pluginsubprocess.Inspect(bin)
+	if err != nil || desc.Name != "example" {
+		t.Fatalf("inspect: %+v, %v", desc, err)
 	}
 	m := pluginsubprocess.NewModule("example", bin)
 	ctx := context.Background()
@@ -81,17 +79,17 @@ func TestContractAndExplicitErrors(t *testing.T) {
 	}
 }
 
-func TestContractCheckRejectsOldProtocol(t *testing.T) {
+func TestInspectRejectsOldProtocol(t *testing.T) {
 	bin := buildBinary(t, `package main
 import "fmt"
 func main() { fmt.Println("{}") }
 `)
-	if err := pluginsubprocess.ContractCheck(bin, "example"); err == nil {
+	if _, err := pluginsubprocess.Inspect(bin); err == nil {
 		t.Fatal("old protocol accepted")
 	}
 }
 
-func TestContractCheckRejectsMissingOutput(t *testing.T) {
+func TestFilterRejectsMissingOutput(t *testing.T) {
 	bin := buildBinary(t, `package main
 import ("encoding/json"; "os")
 func main() {
@@ -108,7 +106,10 @@ func main() {
 	json.NewEncoder(os.Stdout).Encode(res)
 }
 `)
-	if err := pluginsubprocess.ContractCheck(bin, "example"); err == nil {
+	desc, err := pluginsubprocess.Inspect(bin)
+	if err != nil || desc.Name != "example" { t.Fatalf("inspect: %+v, %v", desc, err) }
+	m := pluginsubprocess.NewModule(desc.Name, bin)
+	if _, err := m.Filter(context.Background(), contract.FilterRequest{Output:"actual", ExitCode:0}); err == nil {
 		t.Fatal("missing filter output accepted")
 	}
 }
@@ -130,8 +131,8 @@ func main() { time.Sleep(30*time.Second) }
 	}
 }
 
-func TestContractCheckEmptyPath(t *testing.T) {
-	if err := pluginsubprocess.ContractCheck("", "example"); err == nil {
+func TestInspectEmptyPath(t *testing.T) {
+	if _, err := pluginsubprocess.Inspect(""); err == nil {
 		t.Fatal("empty binary path accepted")
 	}
 }

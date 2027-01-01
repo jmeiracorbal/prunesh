@@ -41,46 +41,27 @@ External plugins are binaries that speak the `stdin/v2` JSON protocol on stdin/s
 
 | Package | Role |
 |---|---|
-| `pluginregistry` | SQLite DB (`~/.prunesh/plugins.db`) — tracks installed plugins |
+| `pluginregistry` | SQLite DB (`~/.prunesh/plugins.db`) — stores a single assignment per command |
 | `pluginsubprocess` | Adapts an external binary to `contract.Module` via stdin/v2 |
-| `plugininstall` | Downloads, validates, and installs plugin binaries |
-| `pluginmanifest` | Parses and validates `prunesh.toml` plugin manifests |
+| `plugininstall` | Compiles and activates Go extensions |
 
 Built-in plugins in `plugins/` are compiled into the binary and registered via `init()`. External plugins use the subprocess adapter. Both implement `contract.Module` — the proxy treats them identically.
 
-### Plugin naming
-
-```
-author/<cmd>
-```
-
-`author` is the GitHub org or username. `<cmd>` is the shell argv0 intercepted. For official plugins: `prunesh/date`, `prunesh/ls`, etc. Third-party authors use their own prefix.
-
 ### Public extension protocol
 
-Modules implement `contract.Module`: `Name`, `Prepare`, and `Filter`.
-The execution plan requires an explicit capture or inherit mode, final
-arguments and optional child environment. The core validates the plan and
-executes the target command once. The SDK's `contract.Serve` implements
-`stdin/v2`, with describe, prepare and filter operations, and explicit errors.
-The resolver is shared by CLI, proxy and hooks.
+Modules implement `contract.Module`: `Name`, `Prepare` and `Filter`.
+The SDK serves the versioned protocol. The proxy validates execution plans
+and is the only shell execution path.
 
-### prunesh.toml manifest
+### Extension installation
 
-Every plugin ships a `prunesh.toml` at the repo root:
-
-```toml
-id = "author/<cmd>"
-command = "<argv0>"
-platforms = ["linux/amd64", "darwin/arm64"]
-contract = "stdin/v2"
-
-[prunesh-core-version]
-version = "0.11.0"
-constraint = "min"  # "min" = running prunesh >= version, "exact" = must match
-```
-
-`contract` must be `stdin/v2`. `constraint` is `"min"` (running prunesh >= version) or `"exact"` (must match). On install, the core validates the manifest and runs a contract check (validates command identity and the `describe`, `prepare`, and `filter` operations) before writing anything to the registry.
+Use `prunesh plugin install ./local-package` or a versioned Go executable
+package. The SDK provides the command identity and protocol; the Go executable
+provides package and version metadata. No extra manifest is required.
+The registry assigns one extension per command. Publication and cleanup are
+serialized against external invocations by registry-owned sessions. Legacy
+artifacts migrate once to the canonical extension store. Installation and
+uninstallation reconcile abandoned stages; list only reads assignments.
 
 ## Clean install validation
 

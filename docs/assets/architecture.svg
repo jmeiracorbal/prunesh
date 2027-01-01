@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="430" viewBox="0 0 720 430" role="img" aria-label="Architecture: contract.Module implemented by built-in plugins and external extensions binaries, resolved by the shared resolver">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="430" viewBox="0 0 720 430" role="img" aria-label="Architecture: contract.Module implemented by built-in plugins and external Go extensions, resolved by the shared resolver">
   <title>prunesh architecture</title>
   <rect width="720" height="430" fill="#f5f0e8"/>
   <defs>
@@ -26,9 +26,9 @@
 
   <rect x="400" y="136" width="280" height="150" fill="#ebe3d7" stroke="#6e6255" stroke-width="1.5"/>
   <text x="540" y="168" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#3d3228">external extensions</text>
-  <text x="540" y="196" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">prunesh.toml / stdin/v2</text>
-  <text x="540" y="216" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">~/.prunesh/plugins/</text>
-  <text x="540" y="236" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">plugins.db / active wins</text>
+  <text x="540" y="196" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">Go metadata / stdin/v2</text>
+  <text x="540" y="216" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">~/.prunesh/extensions/</text>
+  <text x="540" y="236" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">one assignment / command</text>
   <text x="540" y="256" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">subprocess adapter</text>
 
   <line x1="180" y1="286" x2="180" y2="318" stroke="#6e6255" stroke-width="1.5"/>
@@ -38,5 +38,5 @@
 
   <rect x="140" y="344" width="440" height="70" fill="#ebe3d7" stroke="#6e6255" stroke-width="1.5"/>
   <text x="360" y="370" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#3d3228">proxy.Run</text>
-  <text x="360" y="394" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">plugins.db active, else registry.Get - same code path</text>
+  <text x="360" y="394" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#6e6255">explicit assignment or builtin</text>
 </svg>

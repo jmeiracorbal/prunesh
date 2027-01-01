@@ -9,13 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/BurntSushi/toml"
 	"github.com/prunesh/prunesh/internal/plugininstall"
-	"github.com/prunesh/prunesh/internal/pluginmanifest"
 	"github.com/prunesh/prunesh/internal/projectmarker"
 	"github.com/prunesh/prunesh/internal/testhome"
 )
@@ -225,47 +222,16 @@ func main() {
 }
 `
 
-// installTestDatePlugin builds and installs a local date plugin for integration tests.
+// installTestDatePlugin exercises the actual local Go installer, without a manifest.
 func installTestDatePlugin(t *testing.T) string {
 	t.Helper()
+	root := moduleRoot(t)
 	home := testhome.Isolated(t)
-
 	dir := t.TempDir()
-	srcFile := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(srcFile, []byte(datePluginSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	binPath := filepath.Join(dir, "date")
-	out, err := exec.Command("go", "build", "-o", binPath, srcFile).CombinedOutput()
-	if err != nil {
-		t.Fatalf("build date plugin: %v\n%s", err, out)
-	}
-
-	manifest := pluginmanifest.Manifest{
-		ID:       "prunesh/date",
-		Command:  "date",
-		Contract: "stdin/v2",
-		Platforms: []string{
-			fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
-		},
-		PruneshCoreVersion: pluginmanifest.PruneshCoreVersion{
-			Version:    "0.1.0",
-			Constraint: "min",
-		},
-	}
-	manifestData, _ := toml.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(dir, pluginmanifest.ManifestFileName), manifestData, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := plugininstall.Install(plugininstall.Options{
-		Module:      "github.com/prunesh/date",
-		Version:     "v0.2.0",
-		CoreVersion: "0.11.0",
-		LocalDir:    dir,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	mod := "module example.com/date-extension\n\ngo 1.26.1\n\nrequire github.com/prunesh/prunesh v0.0.0\nreplace github.com/prunesh/prunesh => " + fmt.Sprintf("%q", root) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(datePluginSrc), 0644); err != nil { t.Fatal(err) }
+	if _, err := plugininstall.Install(dir, false); err != nil { t.Fatal(err) }
 	return home
 }
 

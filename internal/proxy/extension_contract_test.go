@@ -68,12 +68,12 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
-			db, err := pluginregistry.Open()
+			db, err := pluginregistry.OpenWrite()
 			if err != nil { t.Fatal(err) }
-			err = db.Install(pluginregistry.Record{
-				ID: "example/git", Module: "example/git", Version: "v1.0.0", Argv0: "git",
-				Contract: contract.Protocol, BinaryPath: binary, ManifestPath: filepath.Join(dir,"prunesh.toml"), InstalledAt: time.Now(),
-			})
+			err = db.Activate(pluginregistry.Record{
+				Module: "example/git", Version: "v1.0.0", Argv0: "git",
+				Contract: contract.Protocol, BinaryPath: binary, InstalledAt: time.Now(),
+			}, false)
 			db.Close()
 			if err != nil { t.Fatal(err) }
 			targetDir := t.TempDir()
@@ -110,12 +110,12 @@ func TestExtensionOwnsCommandWithoutRetry(t *testing.T) {
 
 func TestIncompatibleExtensionDoesNotFallBack(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	db, err := pluginregistry.Open()
+	db, err := pluginregistry.OpenWrite()
 	if err != nil { t.Fatal(err) }
-	err = db.Install(pluginregistry.Record{
-		ID:"example/git", Module:"example/git", Version:"v0.1.0", Argv0:"git",
-		Contract:"stdin/v1", BinaryPath:"/nonexistent", ManifestPath:"/nonexistent", InstalledAt:time.Now(),
-	})
+	err = db.Activate(pluginregistry.Record{
+		Module:"example/git", Version:"v0.1.0", Argv0:"git",
+		Contract:"stdin/v1", BinaryPath:"/nonexistent", InstalledAt:time.Now(),
+	}, false)
 	db.Close()
 	if err != nil { t.Fatal(err) }
 	dir := t.TempDir()

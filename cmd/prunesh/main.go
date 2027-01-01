@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/hook"
 	"github.com/prunesh/prunesh/internal/jsonmerge"
 	"github.com/prunesh/prunesh/internal/projectmarker"
@@ -45,9 +46,9 @@ Usage:
   prunesh <module> [args...]         Run a registered command through the proxy
   prunesh mcp-scan                   List tools from all MCP servers, suggest passthrough prefixes
   prunesh gain                       Show token savings analytics
-  prunesh plugin install <mod@ver> [--replace]  Install an external plugin (go dependency)
-  prunesh plugin uninstall <id>      Remove an installed plugin by full id
-  prunesh plugin list                List installed plugins (active marked)
+  prunesh plugin install <origin> [--replace]   Install a Go extension
+  prunesh plugin uninstall <command> Remove an extension
+  prunesh plugin list                List installed extensions
   prunesh update [--check] [--yes]   Check for updates; prompt to install if one is available
   prunesh version                    Print version
 
@@ -70,13 +71,13 @@ func main() {
 	maybeWarnUpdate(os.Args[1:])
 
 	switch os.Args[1] {
-	case "version", "--version", "-v":
+	case commandargs.Version, commandargs.VersionLong, commandargs.VersionShort:
 		fmt.Printf("prunesh %s\n", version)
 
-	case "init":
+	case commandargs.Init:
 		runInit()
 
-	case "hook-pre":
+	case commandargs.HookPre:
 		if !inActiveProject() {
 			os.Exit(0)
 		}
@@ -96,7 +97,7 @@ func main() {
 			os.Exit(2)
 		}
 
-	case "hook-post":
+	case commandargs.HookPost:
 		if !inActiveProject() {
 			os.Exit(0)
 		}
@@ -111,7 +112,7 @@ func main() {
 			os.Exit(1)
 		}
 
-	case "json-merge":
+	case commandargs.JSONMerge:
 		if len(os.Args) != 3 || os.Args[2] == "" {
 			fmt.Fprintln(os.Stderr, "usage: prunesh json-merge <file>")
 			os.Exit(1)
@@ -127,13 +128,13 @@ func main() {
 			fmt.Println("unchanged")
 		}
 
-	case "mcp-scan":
+	case commandargs.MCPScan:
 		if err := mcpscan.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh mcp-scan: %v\n", err)
 			os.Exit(1)
 		}
 
-	case "gain":
+	case commandargs.Gain:
 		t, err := gain.Open()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "prunesh: cannot open gain db: %v\n", err)
@@ -145,10 +146,10 @@ func main() {
 			os.Exit(1)
 		}
 
-	case "update":
+	case commandargs.Update:
 		runUpdate()
 
-	case "plugin":
+	case commandargs.Plugin:
 		runPlugin(os.Args[2:])
 
 	default:

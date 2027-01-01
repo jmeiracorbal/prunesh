@@ -291,9 +291,9 @@
             <article>
               <h3>External plugins</h3>
               <p>
-                External binaries installed to <code>~/.prunesh/plugins/</code> and
+                External binaries installed to <code>~/.prunesh/extensions/</code> and
                 registered in <code>plugins.db</code>. Contract <code>stdin/v2</code>:
-                JSON on stdin/stdout through the public Go SDK. Install by module reference.
+                JSON on stdin/stdout through the public Go SDK. Install from a local Go package or a versioned package.
                 Browse the
                 <a href="https://github.com/jmeiracorbal/prunesh#writing-an-extension">extension contract</a>.
               </p>
@@ -304,7 +304,7 @@
             class="diagram"
             viewBox="0 0 720 430"
             role="img"
-            aria-label="contract.Module is implemented by compiled-in plugins and by external binaries installed from GitHub. proxy.Run resolves the active plugin from plugins.db, otherwise selects the built-in when no extension is registered."
+            aria-label="contract.Module is implemented by compiled-in plugins and by external binaries installed using Go. proxy.Run resolves the command assignment from plugins.db, otherwise selects the built-in when no extension is registered."
           >
             <defs>
               <marker id="arr2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
@@ -335,9 +335,9 @@
             <g class="d-market">
               <rect x="400" y="136" width="280" height="150" class="d-box" />
               <text x="540" y="168" class="d-label" text-anchor="middle">external plugin</text>
-              <text x="540" y="196" class="d-xs" text-anchor="middle">prunesh.toml · stdin/v2</text>
-              <text x="540" y="216" class="d-xs" text-anchor="middle">~/.prunesh/plugins/</text>
-              <text x="540" y="236" class="d-xs" text-anchor="middle">plugins.db · active wins</text>
+              <text x="540" y="196" class="d-xs" text-anchor="middle">Go metadata · stdin/v2</text>
+              <text x="540" y="216" class="d-xs" text-anchor="middle">~/.prunesh/extensions/</text>
+              <text x="540" y="236" class="d-xs" text-anchor="middle">one assignment / command</text>
               <text x="540" y="256" class="d-xs" text-anchor="middle">subprocess adapter</text>
             </g>
 
@@ -349,7 +349,7 @@
             <g class="d-run">
               <rect x="140" y="344" width="440" height="70" class="d-box" />
               <text x="360" y="370" class="d-label" text-anchor="middle">proxy.Run</text>
-              <text x="360" y="394" class="d-xs" text-anchor="middle">plugins.db active, else registry.Get — same code path</text>
+              <text x="360" y="394" class="d-xs" text-anchor="middle">explicit assignment or builtin</text>
             </g>
           </svg>
         </section>

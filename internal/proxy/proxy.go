@@ -21,10 +21,13 @@ import (
 // gain are derived exclusively from that execution; no retry or baseline run.
 func Run(name string, args []string) int {
 	ctx := context.Background()
-	mod, err := resolver.Resolve(name)
+	mod, lease, err := resolver.Resolve(name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: resolve module %q: %v\n", name, err)
 		return 1
+	}
+	if lease != nil {
+		defer lease.Close()
 	}
 	if mod == nil {
 		fmt.Fprintf(os.Stderr, "prunesh: unknown command %q\n", name)
