@@ -8,8 +8,8 @@ import (
 
 func TestPytestAndPipPlan(t *testing.T) {
 	m := &Module{name: "python"}
-	if !testcontract.Captures(t, m, []string{"-m", "pytest", "-v"}) {
-		t.Fatal("expected pytest capture")
+	if testcontract.Captures(t, m, []string{"-m", "pytest", "-v"}) {
+		t.Fatal("verbose pytest must inherit")
 	}
 	plan := testcontract.Plan(t, m, []string{"-m", "pip", "install", "pytest"})
 	if !strings.Contains(strings.Join(plan.Args, " "), "--progress-bar=off") {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // gain are derived exclusively from that execution; no retry or baseline run.
 func Run(name string, args []string) int {
 	ctx := context.Background()
-	mod, lease, err := resolver.Resolve(name)
+	mod, lease, err := resolver.Resolve(filepath.Base(name))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "prunesh: resolve module %q: %v\n", name, err)
 		return 1

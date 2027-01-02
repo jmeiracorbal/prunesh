@@ -42,7 +42,7 @@ Agents waste tokens on noise: full `git log` histories, verbose `find` trees, pr
 
 | Without prunesh | With prunesh |
 |---|---|
-| `git log` dumps 80 commits verbatim | Compact: 80 commits → 244 tokens (−87%) |
+| `git log` dumps 80 commits verbatim | Compact display with a bounded commit sample |
 | `find` returns 150 raw paths | Grouped by directory, capped, extension summary |
 | `Read` includes every inline comment | Comment lines stripped; structure preserved |
 | Savings are invisible | Recorded and queryable with `prunesh gain` |
@@ -88,10 +88,8 @@ Numbers from `go test ./internal/hook/... -v`. Token estimate: ~4 chars/token.
 | Input | Before | After | Savings |
 |---|---:|---:|---:|
 | `find`: 150 paths | 1,050 | 374 | **64%** |
-| `ls`: 70 entries | 262 | 65 | **75%** |
 | `grep`: 250 matches across 20 files | 3,820 | 3,360 | **12%** |
 | `git diff`: 400 lines | 3,185 | 813 | **74%** |
-| `git log`: 80 commits | 1,917 | 244 | **87%** |
 | `Read`: Go file, 100 commented vars | 1,346 | 348 | **74%** |
 | `Read`: plain text, 400 lines | 2,772 | 1,380 | **50%** |
 | MCP tool response — 5,200 chars | 1,300 | 758 | **42%** |
@@ -143,18 +141,18 @@ Writes a `.prunesh` marker at the git root. Hooks silently skip any project with
 
 ## Built-in modules
 
-All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and package filters do not require a separate installation. Explicit structured output and recognized interactive or streaming invocations are left unchanged by these modules.
+All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and package filters do not require a separate installation. Explicit structured output and recognized interactive or streaming invocations inherit the original arguments, environment and streams. Shell interception preserves the original executable path and argument spelling; unsupported shell constructs are not rewritten.
 
 | Module | Command | What it does |
 |---|---|---|
 | `find` | `find` | Groups paths by directory, caps shown files, extension summary |
-| `ls` | `ls` | Injects `-l` + `LC_ALL=C`; compact to counts and samples |
-| `git` | `git` | status/log/diff/branch/show; write subcommands compact on exit 0; push/pull/fetch inject `-q` |
-| `grep` / `rg` | `grep`, `rg` | Shared grouping by file with per-file and total caps; `grep` injects `-nH` |
+| `ls` | `ls` | Plain listing summary with entry count and sample; explicit formats stay native |
+| `git` | `git` | Human-readable status/log/diff/branch/show; writes and explicit formats stay native |
+| `grep` / `rg` | `grep`, `rg` | Shared grouping for human-readable matches; no injected grep output flags |
 | `cat` / `head` / `tail` | same | Reuses `read.FilterContent` on single-file output |
 | `tree` | `tree` | Entry count + capped listing |
 | `cargo` | `cargo` | Strips dependency resolution and progress bars from test/build/clippy/check |
-| `docker` | `docker` | Compact ps, images, finite logs, inspect JSON and pull progress |
+| `docker` | `docker` | Compact ps, images, finite logs and pull progress; inspect keeps native JSON |
 | `kubectl` | `kubectl` | Compact get and describe alignment; bound finite logs |
 | `gh` | `gh` | Compact PR checks and lists for pull requests, issues, runs, releases and workflows |
 | `pip` | `pip`, `pip3` | Reduce install, download and wheel progress; cap human-readable package lists |

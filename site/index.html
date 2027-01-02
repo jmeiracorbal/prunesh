@@ -123,10 +123,10 @@
 
         <section class="proof" id="reduction" aria-labelledby="proof-title">
           <div class="proof-stat">
-            <p class="proof-kicker">Measured on git log</p>
-            <p class="proof-num" id="proof-title">−87%</p>
+            <p class="proof-kicker">Measured on git diff</p>
+            <p class="proof-num" id="proof-title">−74%</p>
             <p class="proof-cap">
-              80 commits, 1,917 tokens down to 244.
+              400 diff lines, 3,185 tokens down to 813.
               Heuristic truncation — no model, no cache.
             </p>
           </div>
@@ -142,18 +142,6 @@
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <th scope="row"><code>git log</code> · 80 commits</th>
-                  <td>1,917</td>
-                  <td>244</td>
-                  <td>87%</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>ls</code> · 70 entries</th>
-                  <td>262</td>
-                  <td>65</td>
-                  <td>75%</td>
-                </tr>
                 <tr>
                   <th scope="row"><code>git diff</code> · 400 lines</th>
                   <td>3,185</td>
@@ -196,7 +184,7 @@
             class="diagram"
             viewBox="0 0 720 430"
             role="img"
-            aria-label="A shell command from Claude Code, Cursor, Codex or OpenCode is rewritten by hook-pre to prunesh git log. The git module rewrites arguments, the real command runs, Filter() prunes stdout, NeverWorse keeps the shorter result, and the agent receives 87 percent fewer tokens."
+            aria-label="A shell command from Claude Code, Cursor, Codex or OpenCode is rewritten by hook-pre to prunesh git log. The git module selects capture without changing the requested history, the original command runs once, and Filter() summarizes the captured output."
           >
             <defs>
               <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
@@ -228,8 +216,8 @@
 
             <g class="d-rewrite">
               <rect x="190" y="170" width="340" height="50" class="d-box" />
-              <text x="360" y="190" class="d-label" text-anchor="middle">git log — pretty, capped</text>
-              <text x="360" y="208" class="d-xs" text-anchor="middle">module injects flags before exec</text>
+              <text x="360" y="190" class="d-label" text-anchor="middle">git log — original arguments</text>
+              <text x="360" y="208" class="d-xs" text-anchor="middle">capture plan preserves selection</text>
             </g>
 
             <line x1="360" y1="220" x2="360" y2="244" class="d-line" marker-end="url(#arr)" />
@@ -245,7 +233,7 @@
 
             <g class="d-out">
               <rect x="160" y="304" width="400" height="50" class="d-box" />
-              <text x="360" y="324" class="d-label" text-anchor="middle">1,917 tokens → 244 tokens</text>
+              <text x="360" y="324" class="d-label" text-anchor="middle">bounded commit summary</text>
               <text x="360" y="342" class="d-xs" text-anchor="middle">compact stdout · recorded by prunesh gain</text>
             </g>
 

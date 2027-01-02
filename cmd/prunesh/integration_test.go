@@ -182,8 +182,8 @@ func TestIntegrationLs(t *testing.T) {
 		t.Fatalf("exit %d, output:\n%s", code, out)
 	}
 	// la salida compacta debe mencionar el total de archivos, no listarlos todos
-	if !strings.Contains(out, "files") {
-		t.Fatalf("expected compact ls with file count, got:\n%s", out)
+	if !strings.Contains(out, "entries") {
+		t.Fatalf("expected compact ls with entry count, got:\n%s", out)
 	}
 }
 

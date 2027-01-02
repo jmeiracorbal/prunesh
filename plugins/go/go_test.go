@@ -139,3 +139,10 @@ func writeEvent(sb *strings.Builder, ev testEvent) {
 	sb.Write(b)
 	sb.WriteByte('\n')
 }
+
+func TestMixedGoTestDiagnosticsRemainIntact(t *testing.T) {
+	raw := "{\"Action\":\"pass\",\"Package\":\"example.com/pkg\"}\ncompiler diagnostic outside event stream\n"
+	if got:=testcontract.Output(t,&Module{},[]string{"test","-json"},raw,1);got!=raw {
+		t.Fatalf("mixed diagnostics changed: %q",got)
+	}
+}

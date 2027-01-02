@@ -7,15 +7,11 @@ import (
 	"testing"
 )
 
-func TestRewriteInjectsNH(t *testing.T) {
-	m := &Module{}
-	got, ok := testcontract.ChangedArgs(t, m, []string{"foo", "."})
-	if !ok {
-		t.Fatal("expected rewrite")
-	}
-	if len(got) < 3 || got[0] != "-n" || got[1] != "-H" {
-		t.Fatalf("got %v", got)
-	}
+func TestPlainSearchPreservesArguments(t *testing.T) {
+	m:=&Module{}
+	args:=[]string{"foo","."}
+	_,changed:=testcontract.ChangedArgs(t,m,args)
+	if changed || !testcontract.Captures(t,m,args) { t.Fatal("plain grep must capture without injecting output flags") }
 }
 
 func TestRewriteSkipsWhenPresent(t *testing.T) {
@@ -26,11 +22,10 @@ func TestRewriteSkipsWhenPresent(t *testing.T) {
 	}
 }
 
-func TestRewriteSkipsCount(t *testing.T) {
-	m := &Module{}
-	_, ok := testcontract.ChangedArgs(t, m, []string{"-c", "foo"})
-	if ok {
-		t.Fatal("count mode must not rewrite")
+func TestExplicitGrepOutputInherits(t *testing.T) {
+	m:=&Module{}
+	for _,args:=range [][]string{{"-c","foo"},{"-z","foo"},{"-o","foo"},{"--line-buffered","foo"},{"-A","4","foo"}} {
+		if testcontract.Captures(t,m,args) { t.Fatalf("explicit format captured: %v",args) }
 	}
 }
 

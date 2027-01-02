@@ -3,12 +3,13 @@
 package git
 
 import (
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/outputfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -16,12 +17,11 @@ const (
 	maxDiffLines    = 300
 	maxHunkLines    = 100
 	maxLogDefault   = 10
-	maxLogUserFmt   = 50
-	maxLogLineWidth = 80
+
 	maxStatusLines  = 100
 	maxBranchList   = 15
 	maxStashEntries = 20
-	prettyLogFmt    = "%h %s (%ar) <%an>"
+
 )
 
 func init() {
@@ -34,104 +34,54 @@ func (m *Module) Name() string { return "git" }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
 	globals, sub, rest, ok := splitGitArgs(args)
-	if !ok {
-		return plan, nil
+	if !ok || commandargs.Has(globals, "-c", "--config-env", "--paginate", "-p") {
+		return plan,nil
 	}
 	switch sub {
 	case "status":
-		if !usesCompactStatusPath(rest) {
-			return plan, nil
-		}
-		out := append(append([]string{}, globals...), "status", "--porcelain", "-b")
-		plan.Args = out
-		return plan, nil
+		if len(rest)!=0 { return plan,nil }
+		plan.Mode=contract.Capture
+		plan.Args=append(append([]string{},globals...),"status","--porcelain","-b")
 	case "log":
-		if rewritten, changed := rewriteLog(globals, rest); changed {
-			plan.Args = rewritten
+		if len(rest)!=0 { return plan,nil }
+		plan.Mode=contract.Capture
+		// Limit the displayed history, not the command's selected commits.
+	case "diff":
+		// Plain paths and revisions, plus staged selection, are human-readable.
+		for _,arg:=range rest {
+			if strings.HasPrefix(arg,"-") && arg!="--cached" && arg!="--staged" && arg!="--" { return plan,nil }
 		}
-		return plan, nil
-	case "push", "pull", "fetch":
-		if rewritten, changed := rewriteQuiet(globals, sub, rest); changed {
-			plan.Args = rewritten
-		}
-		return plan, nil
-	default:
-		return plan, nil
+		plan.Mode=contract.Capture
+	case "branch","show":
+		if len(rest)==0 { plan.Mode=contract.Capture }
+	case "stash":
+		if len(rest)==1 && rest[0]=="list" { plan.Mode=contract.Capture }
 	}
-}
-
-func rewriteQuiet(globals []string, sub string, rest []string) ([]string, bool) {
-	if hasVerboseFlag(rest) {
-		return nil, false
-	}
-	out := append(append([]string{}, globals...), sub, "-q")
-	out = append(out, rest...)
-	return out, true
-}
-
-func hasVerboseFlag(args []string) bool {
-	for _, a := range args {
-		switch a {
-		case "-v", "-vv", "--verbose", "--progress":
-			return true
-		}
-		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") {
-			for _, c := range a[1:] {
-				if c == 'v' {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func rewriteLog(globals, rest []string) ([]string, bool) {
-	hasFmt := hasLogFormat(rest)
-	_, hasLimit := parseLogLimit(rest)
-	if hasFmt && hasLimit {
-		return nil, false
-	}
-	out := append(append([]string{}, globals...), "log")
-	if !hasFmt {
-		out = append(out, "--pretty=format:"+prettyLogFmt)
-	}
-	if !hasLimit {
-		if hasFmt {
-			out = append(out, "-50")
-		} else {
-			out = append(out, "-10")
-		}
-	}
-	out = append(out, rest...)
-	return out, true
+	return plan,nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
 	args := req.Args
 	output := req.Output
-	exitCode := req.ExitCode
-	_, sub, rest, ok := splitGitArgs(args)
-	if !ok {
+	_, sub, _, ok := splitGitArgs(args)
+	if !ok || req.ExitCode != 0 {
 		return contract.FilterResult{Output: output}, nil
 	}
 	switch sub {
 	case "diff":
 		return contract.FilterResult{Output: filterDiff(output)}, nil
 	case "log":
-		return contract.FilterResult{Output: filterLog(rest, output)}, nil
+		return contract.FilterResult{Output: filterLog(output)}, nil
 	case "status":
 		return contract.FilterResult{Output: filterStatus(output)}, nil
 	case "branch":
 		return contract.FilterResult{Output: filterBranch(output)}, nil
 	case "show":
 		return contract.FilterResult{Output: filterShow(output)}, nil
-	case "add", "commit", "push", "pull", "fetch":
-		return contract.FilterResult{Output: filterWrite(sub, output, exitCode)}, nil
 	case "stash":
-		return contract.FilterResult{Output: filterStash(rest, output, exitCode)}, nil
+		return contract.FilterResult{Output: filterStashList(output)}, nil
 	default:
 		return contract.FilterResult{Output: output}, nil
 	}
@@ -139,7 +89,7 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 
 func filterDiff(output string) string {
 	if !strings.Contains(output, "diff --git") && !strings.Contains(output, "@@") {
-		return capLines(output, maxDiffLines)
+		return outputfilter.Head(output, maxDiffLines)
 	}
 
 	var sb strings.Builder
@@ -206,7 +156,7 @@ func filterDiff(output string) string {
 	}
 	result := sb.String()
 	if result == "" || len(result) >= len(output) {
-		return capLines(output, maxDiffLines)
+		return outputfilter.Head(output, maxDiffLines)
 	}
 	return result
 }
@@ -222,56 +172,17 @@ func diffFile(line string) string {
 	return line
 }
 
-func capLines(output string, max int) string {
-	lines := strings.Split(output, "\n")
-	if len(lines) <= max {
-		return output
-	}
-	return strings.Join(lines[:max], "\n") + fmt.Sprintf("\n... +%d lines truncated\n", len(lines)-max)
-}
-
-func filterLog(args []string, output string) string {
-	userFmt := hasLogFormat(args)
-	userN, hasLimit := parseLogLimit(args)
-	limit := maxLogDefault
-	if hasLimit {
-		limit = userN
-	} else if userFmt {
-		limit = maxLogUserFmt
-	}
-
+func filterLog(output string) string {
 	if looksLikeVerboseLog(output) {
 		entries := splitLogEntries(output)
-		max := limit
-		if hasLimit && userN >= len(entries) {
-			max = len(entries)
-		}
-		if len(entries) <= max {
+		if len(entries) <= maxLogDefault {
 			return output
 		}
-		var sb strings.Builder
-		for _, e := range entries[:max] {
-			sb.WriteString(e)
-		}
-		sb.WriteString(fmt.Sprintf("... +%d commits truncated\n", len(entries)-max))
-		return sb.String()
+		return strings.Join(entries[:maxLogDefault],"") + fmt.Sprintf("... +%d commits truncated\n",len(entries)-maxLogDefault)
 	}
-
-	var lines []string
-	for _, l := range strings.Split(strings.TrimRight(output, "\n"), "\n") {
-		if strings.TrimSpace(l) == "" {
-			continue
-		}
-		lines = append(lines, truncateLine(l, maxLogLineWidth))
-	}
-	max := limit
-	if hasLimit {
-		max = len(lines)
-	}
-	if len(lines) <= max {
-		return strings.Join(lines, "\n") + "\n"
-	}
-	return strings.Join(lines[:max], "\n") + fmt.Sprintf("\n... +%d commits truncated\n", len(lines)-max)
+	lines := strings.Split(strings.TrimRight(output,"\n"),"\n")
+	if len(lines) <= maxLogDefault { return output }
+	return strings.Join(lines[:maxLogDefault],"\n") + fmt.Sprintf("\n... +%d commits truncated\n",len(lines)-maxLogDefault)
 }
 
 func looksLikeVerboseLog(output string) bool {
@@ -284,66 +195,6 @@ func looksLikeVerboseLog(output string) bool {
 	return false
 }
 
-func truncateLine(s string, width int) string {
-	if width <= 0 || len(s) <= width {
-		return s
-	}
-	return s[:width]
-}
-
-func hasLogFormat(args []string) bool {
-	for _, a := range args {
-		if a == "--oneline" || strings.HasPrefix(a, "--pretty") || strings.HasPrefix(a, "--format") {
-			return true
-		}
-	}
-	return false
-}
-
-func parseLogLimit(args []string) (int, bool) {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "-n" || a == "--max-count" {
-			if i+1 >= len(args) {
-				return 0, true
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil {
-				return 0, true
-			}
-			return n, true
-		}
-		if rest, ok := strings.CutPrefix(a, "--max-count="); ok {
-			n, err := strconv.Atoi(rest)
-			if err != nil {
-				return 0, true
-			}
-			return n, true
-		}
-		if strings.HasPrefix(a, "-n") && len(a) > 2 && isDigits(a[2:]) {
-			n, _ := strconv.Atoi(a[2:])
-			return n, true
-		}
-		if len(a) > 1 && a[0] == '-' && a[1] != '-' && isDigits(a[1:]) {
-			n, _ := strconv.Atoi(a[1:])
-			return n, true
-		}
-	}
-	return 0, false
-}
-
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func filterStatus(output string) string {
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	if len(lines) == 0 || (len(lines) == 1 && lines[0] == "") {
@@ -351,10 +202,7 @@ func filterStatus(output string) string {
 	}
 
 	if !isPorcelainStatus(lines) {
-		if len(lines) > maxStatusLines {
-			return strings.Join(lines[:maxStatusLines], "\n") + fmt.Sprintf("\n... +%d lines\n", len(lines)-maxStatusLines)
-		}
-		return output
+		return outputfilter.Head(output, maxStatusLines)
 	}
 
 	var branch string
@@ -476,25 +324,6 @@ func splitGitArgs(args []string) (globals []string, sub string, rest []string, o
 	return globals, "", nil, false
 }
 
-func usesCompactStatusPath(args []string) bool {
-	if len(args) == 0 {
-		return true
-	}
-	sawBranch := false
-	for _, a := range args {
-		switch a {
-		case "-b", "--branch":
-			sawBranch = true
-		case "-sb", "-bs":
-			return true
-		case "-s", "--short":
-		default:
-			return false
-		}
-	}
-	return sawBranch
-}
-
 func filterBranch(output string) string {
 	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
 	var branches []string
@@ -538,67 +367,7 @@ func filterShow(output string) string {
 	if strings.Contains(output, "diff --git") || strings.Contains(output, "@@") {
 		return filterDiff(output)
 	}
-	return capLines(output, maxDiffLines)
-}
-
-func filterWrite(sub, output string, exitCode int) string {
-	if exitCode != 0 {
-		return output
-	}
-	trimmed := strings.TrimSpace(output)
-	if trimmed == "" {
-		return "ok\n"
-	}
-	switch sub {
-	case "add":
-		return "ok\n"
-	case "commit":
-		for _, line := range strings.Split(output, "\n") {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "[") {
-				continue
-			}
-			end := strings.Index(line, "]")
-			if end <= 1 {
-				continue
-			}
-			inner := line[1:end]
-			fields := strings.Fields(inner)
-			if len(fields) >= 2 {
-				return fmt.Sprintf("ok %s\n", fields[1])
-			}
-		}
-		return "ok\n"
-	case "push", "fetch":
-		if len(trimmed) <= 80 {
-			return trimmed + "\n"
-		}
-		return "ok\n"
-	case "pull":
-		for _, line := range strings.Split(output, "\n") {
-			line = strings.TrimSpace(line)
-			if strings.Contains(line, "file changed") || strings.Contains(line, "files changed") {
-				return "ok " + line + "\n"
-			}
-		}
-		return "ok\n"
-	default:
-		return output
-	}
-}
-
-func filterStash(args []string, output string, exitCode int) string {
-	if len(args) == 0 {
-		return output
-	}
-	switch args[0] {
-	case "list":
-		return filterStashList(output)
-	case "push", "pop", "apply", "drop", "clear":
-		return filterWrite("stash", output, exitCode)
-	default:
-		return output
-	}
+	return outputfilter.Head(output, maxDiffLines)
 }
 
 func filterStashList(output string) string {

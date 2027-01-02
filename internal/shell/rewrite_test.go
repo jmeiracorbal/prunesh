@@ -78,11 +78,9 @@ func TestRewritePrefixes(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
-		{"/usr/bin/git status", "prunesh git status"},
-		{"sudo git status", "sudo prunesh git status"},
+		{"/usr/bin/git status", "prunesh /usr/bin/git status"},
 		{"VAR=1 git status", "VAR=1 prunesh git status"},
 		{"git -C /tmp status", "prunesh git -C /tmp status"},
-		{"sudo /usr/bin/git -C /tmp status", "sudo prunesh git -C /tmp status"},
 	}
 	for _, tc := range cases {
 		got, ok := rewriteForTest(t, tc.in, "prunesh")
@@ -206,4 +204,45 @@ func rewriteForTest(t *testing.T, command, binary string) (string, bool) {
 		t.Fatal(err)
 	}
 	return out, changed
+}
+
+func TestRewritePreservesShellSpelling(t *testing.T) {
+	cases:=[]struct{in,want string}{
+		{"  git  status  ", "  prunesh git  status  "},
+		{"VAR=\"$HOME\" git status", "VAR=\"$HOME\" prunesh git status"},
+		{"rg \"$pattern\" ./src/*.go", "prunesh rg \"$pattern\" ./src/*.go"},
+		{"cd /tmp &&  \"/usr/bin/git\" status", "cd /tmp &&  prunesh \"/usr/bin/git\" status"},
+		{"git status;  ls", "prunesh git status;  prunesh ls"},
+	}
+	for _,tc:=range cases {
+		got,ok:=rewriteForTest(t,tc.in,"prunesh")
+		if !ok||got!=tc.want { t.Errorf("%q => %q, want %q",tc.in,got,tc.want) }
+	}
+}
+
+func TestUnsupportedShellSyntaxRemainsNative(t *testing.T) {
+	for _,cmd:=range []string{"sudo git status","sudo /usr/bin/git status","env git status","git status > out","git status # comment","if true; then git status; fi","git status\nls","(git status)"} {
+		if got,changed:=rewriteForTest(t,cmd,"prunesh");changed { t.Errorf("unsafe rewrite %q => %q",cmd,got) }
+	}
+}
+
+func TestRewritePreservesPipelineAndAssignmentBytes(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"cat file |  rg needle && git status;", "cat file |  prunesh rg needle && prunesh git status;"},
+		{"echo x |& /usr/bin/grep x", "echo x |& prunesh /usr/bin/grep x"},
+		{"VAR=1  git status", "VAR=1  prunesh git status"},
+		{"git status ''", "prunesh git status ''"},
+	}
+	for _, tc := range cases {
+		got, changed := rewriteForTest(t, tc.in, "prunesh")
+		if !changed || got != tc.want { t.Errorf("%q => %q, want %q",tc.in,got,tc.want) }
+	}
+}
+
+func TestRewriteDoesNotGuessDynamicOrMalformedCommands(t *testing.T) {
+	for _, cmd := range []string{"git status &&", "git status |", "echo x | | rg x", "echo x | if true; then git status; fi", "'VAR=1' git status", "$BIN/git status"} {
+		if got,changed:=rewriteForTest(t,cmd,"prunesh"); changed {
+			t.Errorf("unexpected rewrite: %q => %q",cmd,got)
+		}
+	}
 }

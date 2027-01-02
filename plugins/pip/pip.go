@@ -18,15 +18,7 @@ type Module struct{ name string }
 
 func (m *Module) Name() string { return m.name }
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
-	args := append([]string(nil), req.Args...)
-	if !pipfilter.Captures(args) {
-		return contract.ExecutionPlan{Mode: contract.Inherit, Args: args}, nil
-	}
-	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
-	if rewritten, changed := pipfilter.Rewrite(args); changed {
-		plan.Args = rewritten
-	}
-	return plan, nil
+	return pipfilter.Prepare(req.Args), nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {

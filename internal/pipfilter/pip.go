@@ -4,12 +4,13 @@ package pipfilter
 import (
 	"strings"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/commandargs"
 	"github.com/prunesh/prunesh/internal/outputfilter"
 )
 
-func Captures(args []string) bool {
-	if len(args) == 0 || commandargs.Has(args, "--format", "--report", "--json", "--help", "-h", "--verbose", "-v") {
+func captures(args []string) bool {
+	if len(args) == 0 || commandargs.Has(args, "--format", "--report", "--json", "--help", "-h", "--verbose", "-v", "--quiet", "-q", "--no-input", "--require-virtualenv") {
 		return false
 	}
 	switch args[0] {
@@ -19,20 +20,24 @@ func Captures(args []string) bool {
 	return false
 }
 
-func Rewrite(args []string) ([]string, bool) {
-	if !Captures(args) || commandargs.Has(args, "--progress-bar", "--quiet", "-q") {
-		return nil, false
+// Prepare is the single planning path for pip and python -m pip.
+// A user-selected progress mode is preserved; only ordinary invocations
+// receive the internal progress suppression flag.
+func Prepare(args []string) contract.ExecutionPlan {
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: append([]string(nil), args...)}
+	if !captures(args) || commandargs.Has(args, "--progress-bar") {
+		return plan
 	}
+	plan.Mode = contract.Capture
 	switch args[0] {
 	case "install", "download", "wheel":
-		out := append([]string{args[0], "--progress-bar=off"}, args[1:]...)
-		return out, true
+		plan.Args = append([]string{args[0], "--progress-bar=off"}, args[1:]...)
 	}
-	return nil, false
+	return plan
 }
 
 func FilterOutput(args []string, output string, exitCode int) string {
-	if exitCode != 0 || !Captures(args) || output == "" {
+	if exitCode != 0 || !captures(args) || output == "" {
 		return output
 	}
 	switch args[0] {

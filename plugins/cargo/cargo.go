@@ -2,11 +2,13 @@
 package cargo
 
 import (
+	"github.com/prunesh/prunesh/internal/commandargs"
 	"context"
 	"fmt"
 	"strings"
 
 	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/outputfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -30,21 +32,14 @@ func (m *Module) Name() string { return "cargo" }
 
 func (m *Module) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {
 	args := append([]string(nil), req.Args...)
-	plan := contract.ExecutionPlan{Mode: contract.Capture, Args: args}
-	globals, sub, rest, ok := splitCargoArgs(args)
-	if !ok {
-		return plan, nil
-	}
-	if _, handled := handledSubs[sub]; !handled {
-		return plan, nil
-	}
-	if hasQuiet(globals, rest) || hasVerbose(globals, rest) {
-		return plan, nil
-	}
-	out := append(append([]string{}, globals...), sub, "-q")
-	out = append(out, rest...)
-	plan.Args = out
-	return plan, nil
+	plan := contract.ExecutionPlan{Mode: contract.Inherit, Args: args}
+	globals,sub,rest,ok:=splitCargoArgs(args)
+	if !ok { return plan,nil }
+	if _,handled:=handledSubs[sub];!handled { return plan,nil }
+	if commandargs.Has(args, "-q", "--quiet", "-v", "--verbose", "--message-format","--color","--help","-h","--version","--","--nocapture","--show-output","--list","--release","--timings") { return plan,nil }
+	plan.Mode=contract.Capture
+	plan.Args=append(append(append([]string{},globals...),sub,"-q"),rest...)
+	return plan,nil
 }
 
 func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
@@ -137,7 +132,7 @@ func filterFailure(output string) string {
 	}
 	result := sb.String()
 	if len(kept) > maxFailureLines {
-		return capLines(result, maxFailureLines)
+		return outputfilter.Head(result, maxFailureLines)
 	}
 	return result
 }
@@ -168,43 +163,6 @@ func shouldKeepSuccessLine(trimmed string) bool {
 
 func hasTestResult(out string) bool {
 	return strings.Contains(out, "test result:")
-}
-
-func capLines(output string, max int) string {
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-	if len(lines) <= max {
-		return output
-	}
-	var sb strings.Builder
-	for _, l := range lines[:max] {
-		sb.WriteString(l)
-		sb.WriteByte('\n')
-	}
-	sb.WriteString(fmt.Sprintf("... (%d lines truncated)\n", len(lines)-max))
-	return sb.String()
-}
-
-func hasQuiet(globals, rest []string) bool {
-	return hasFlag(globals, "-q", "--quiet") || hasFlag(rest, "-q", "--quiet")
-}
-
-func hasVerbose(globals, rest []string) bool {
-	return hasFlag(globals, "-v", "-vv", "--verbose") ||
-		hasFlag(rest, "-v", "-vv", "--verbose")
-}
-
-func hasFlag(args []string, flags ...string) bool {
-	for _, a := range args {
-		for _, f := range flags {
-			if a == f {
-				return true
-			}
-			if strings.HasPrefix(a, f+"=") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func splitCargoArgs(args []string) (globals []string, sub string, rest []string, ok bool) {

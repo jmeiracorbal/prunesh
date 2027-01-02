@@ -24,7 +24,7 @@ func commands(args []string) (string, string, []string) {
 
 func (*Module) captures(args []string) bool {
 	group, sub, rest := commands(args)
-	if commandargs.Has(rest, "--json", "--jq", "-q", "--template", "-t", "--web", "-w", "--watch", "--log", "--log-failed", "--comments", "--help") {
+	if commandargs.Has(rest, "--json", "--jq", "-q", "--template", "-t", "--web", "-w", "--watch", "--log", "--log-failed", "--comments", "--help", "--limit", "-L", "--verbose", "--required") {
 		return false
 	}
 	switch group {
@@ -45,11 +45,8 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 	if exitCode != 0 || !m.captures(args) {
 		return contract.FilterResult{Output: output}, nil
 	}
-	group, sub, rest := commands(args)
+	group, sub, _ := commands(args)
 	if sub == "list" {
-		if commandargs.Has(rest, "--limit", "-L") {
-			return contract.FilterResult{Output: output}, nil
-		}
 		return contract.FilterResult{Output: outputfilter.Head(output, 20)}, nil
 	}
 	if group == "pr" && sub == "checks" {

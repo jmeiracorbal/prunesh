@@ -1,100 +1,48 @@
 package ls
 
 import (
-	"github.com/prunesh/prunesh/internal/testcontract"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/testcontract"
 )
 
-func TestRewriteInjectsLa(t *testing.T) {
-	m := &Module{}
-	got, ok := testcontract.ChangedArgs(t, m, nil)
-	if !ok {
-		t.Fatal("expected rewrite")
-	}
-	if len(got) != 1 || got[0] != "-l" {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestRewriteAlreadyLa(t *testing.T) {
-	m := &Module{}
-	_, ok := testcontract.ChangedArgs(t, m, []string{"-la"})
-	if ok {
-		t.Fatal("ls -la must not rewrite")
+func TestPlainListingPreservesArgsAndLocale(t *testing.T) {
+	m:=&Module{}
+	for _,args:=range [][]string{nil,{"src"}} {
+		plan:=testcontract.Plan(t,m,args)
+		if plan.Mode!=contract.Capture || !slices.Equal(plan.Args,args) || len(plan.Env)!=0 {
+			t.Fatalf("plain listing modified: %+v",plan)
+		}
 	}
 }
 
-func TestRewriteStripsDuplicateFlags(t *testing.T) {
-	m := &Module{}
-	got, ok := testcontract.ChangedArgs(t, m, []string{"src"})
-	if !ok {
-		t.Fatal("expected rewrite")
-	}
-	if len(got) != 2 || got[0] != "-l" || got[1] != "src" {
-		t.Fatalf("got %v", got)
+func TestExplicitListingFormatsInherit(t *testing.T) {
+	m:=&Module{}
+	for _,args:=range [][]string{{"-la"},{"-lh"},{"-1"},{"--color=always"},{"--","-name"},{"a","b"}} {
+		if testcontract.Captures(t,m,args) { t.Fatalf("explicit listing captured: %v",args) }
 	}
 }
 
 func TestFilterNamesCompact(t *testing.T) {
-	m := &Module{}
-	var sb strings.Builder
-	for i := 0; i < 40; i++ {
-		fmt.Fprintf(&sb, "handler_%02d.go\n", i)
-	}
-	raw := sb.String()
-	out := testcontract.Output(t, m, nil, raw, 0)
-	if out == raw {
-		t.Fatal("expected compact listing")
-	}
-	if !strings.Contains(out, "40 files") {
-		t.Fatalf("got %q", out)
-	}
-	if strings.Count(out, "handler_") > 10 {
-		t.Fatalf("should sample names, got %q", out)
-	}
-}
-
-func TestFilterLongListing(t *testing.T) {
-	m := &Module{}
-	var sb strings.Builder
-	sb.WriteString("total 48\n")
-	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 .\n")
-	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 ..\n")
-	for i := 0; i < 20; i++ {
-		fmt.Fprintf(&sb, "-rw-r--r-- 1 user staff 1234 Jan 1 12:00 file_%02d.go\n", i)
-	}
-	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 src\n")
-	sb.WriteString("drwxr-xr-x 2 user staff 64 Jan 1 12:00 node_modules\n")
-	raw := sb.String()
-	out := testcontract.Output(t, m, []string{"-l"}, raw, 0)
-	if strings.Contains(out, "node_modules") {
-		t.Fatalf("noise dir leaked: %s", out)
-	}
-	if !strings.Contains(out, "src/") {
-		t.Fatalf("missing dir: %s", out)
-	}
-	if !strings.Contains(out, ".go") {
-		t.Fatalf("missing ext: %s", out)
-	}
-	if strings.Contains(out, "drwx") {
-		t.Fatalf("raw perms leaked: %s", out)
+	m:=&Module{}
+	var raw strings.Builder
+	for i:=0;i<40;i++ { fmt.Fprintf(&raw,"handler_%02d.go\n",i) }
+	out:=testcontract.Output(t,m,nil,raw.String(),0)
+	if !strings.Contains(out,"40 entries") || strings.Contains(out,"40 files") || strings.Count(out,"handler_")>10 || !strings.Contains(out,"more") {
+		t.Fatalf("incorrect native listing summary: %s",out)
 	}
 }
 
 func TestFilterSmallUnchanged(t *testing.T) {
-	m := &Module{}
-	raw := "main.go\ngo.mod\n"
-	if got := testcontract.Output(t, m, nil, raw, 0); got != raw {
-		t.Fatalf("small listing must stay raw, got %q", got)
-	}
+	raw:="main.go\ngo.mod\n"
+	if got:=testcontract.Output(t,&Module{},nil,raw,0);got!=raw { t.Fatalf("small listing changed: %q",got) }
 }
 
-func TestExtraEnv(t *testing.T) {
-	m := &Module{}
-	got := testcontract.Plan(t, m, nil).Env
-	if len(got) != 1 || got[0] != "LC_ALL=C" {
-		t.Fatalf("got %v", got)
-	}
+func TestListingFailureUnchanged(t *testing.T) {
+	raw:=strings.Repeat("diagnostic\n",20)
+	if got:=testcontract.Output(t,&Module{},nil,raw,2);got!=raw { t.Fatalf("diagnostic changed: %q",got) }
 }

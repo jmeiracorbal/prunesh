@@ -2,22 +2,17 @@ package docker
 
 import (
 	"github.com/prunesh/prunesh/internal/testcontract"
-	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestInspectIsLossless(t *testing.T) {
-	m := &Module{}
-	raw := "[\n  {\"HostConfig\": {\"Memory\": 1024}, \"Config\": {\"Env\": [\"A=B\"]}}\n]\n"
-	got := testcontract.Output(t, m, []string{"inspect", "web"}, raw, 0)
-	var a, b any
-	if json.Unmarshal([]byte(raw), &a) != nil || json.Unmarshal([]byte(got), &b) != nil || !reflect.DeepEqual(a, b) || len(got) >= len(raw) {
-		t.Fatalf("inspect changed semantics: %q", got)
-	}
-	if testcontract.Output(t, m, []string{"inspect", "--format", "json", "web"}, raw, 0) != raw {
-		t.Fatal("explicit format was modified")
+	m:=&Module{}
+	raw:="[\n  {\"HostConfig\": {\"Memory\": 1024}, \"Config\": {\"Env\": [\"A=B\"]}}\n]\n"
+	for _,args:=range [][]string{{"inspect","web"},{"inspect","--format","json","web"}} {
+		if testcontract.Captures(t,m,args) || testcontract.Output(t,m,args,raw,0)!=raw {
+			t.Fatalf("inspect must retain exact structured output: %v",args)
+		}
 	}
 }
 
