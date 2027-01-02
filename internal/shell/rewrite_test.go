@@ -225,3 +225,24 @@ func TestUnsupportedShellSyntaxRemainsNative(t *testing.T) {
 		if got,changed:=rewriteForTest(t,cmd,"prunesh");changed { t.Errorf("unsafe rewrite %q => %q",cmd,got) }
 	}
 }
+
+func TestRewritePreservesPipelineAndAssignmentBytes(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"cat file |  rg needle && git status;", "cat file |  prunesh rg needle && prunesh git status;"},
+		{"echo x |& /usr/bin/grep x", "echo x |& prunesh /usr/bin/grep x"},
+		{"VAR=1  git status", "VAR=1  prunesh git status"},
+		{"git status ''", "prunesh git status ''"},
+	}
+	for _, tc := range cases {
+		got, changed := rewriteForTest(t, tc.in, "prunesh")
+		if !changed || got != tc.want { t.Errorf("%q => %q, want %q",tc.in,got,tc.want) }
+	}
+}
+
+func TestRewriteDoesNotGuessDynamicOrMalformedCommands(t *testing.T) {
+	for _, cmd := range []string{"git status &&", "git status |", "echo x | | rg x", "echo x | if true; then git status; fi", "'VAR=1' git status", "$BIN/git status"} {
+		if got,changed:=rewriteForTest(t,cmd,"prunesh"); changed {
+			t.Errorf("unexpected rewrite: %q => %q",cmd,got)
+		}
+	}
+}

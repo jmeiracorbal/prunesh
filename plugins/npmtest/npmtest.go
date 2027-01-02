@@ -17,12 +17,16 @@ func init() {
 	registry.Register(&npxModule{})
 }
 
+func explicitTestOutput(args []string) bool {
+	return commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive", "--reporter", "--reporters", "--help", "--version", "--ui", "--runInBand")
+}
+
 type npmModule struct{}
 
 func (m *npmModule) Name() string { return "npm" }
 
 func (*npmModule) captures(args []string) bool {
-	if len(args) == 0 || commandargs.Has(args, "--json", "--parseable", "-p", "--watch", "--watchAll", "--interactive", "--help", "--reporter", "--reporters", "--version", "--ui", "--runInBand", "--long", "-l", "--depth") {
+	if len(args) == 0 || explicitTestOutput(args) || commandargs.Has(args, "--parseable", "-p", "--long", "-l", "--depth") {
 		return false
 	}
 	if IsPackageTest(args) {
@@ -43,7 +47,7 @@ func (m *npmModule) Filter(_ context.Context, req contract.FilterRequest) (contr
 		return contract.FilterResult{Output: output}, nil
 	}
 	if IsPackageTest(args) {
-		return contract.FilterResult{Output: Filter(output, exitCode)}, nil
+		return contract.FilterResult{Output: filterTestSummary(output)}, nil
 	}
 	switch args[0] {
 	case "install", "i", "ci", "add", "uninstall", "remove", "rm":
@@ -79,7 +83,7 @@ type pnpmModule struct{}
 func (m *pnpmModule) Name() string { return "pnpm" }
 
 func (*pnpmModule) captures(args []string) bool {
-	return IsPackageTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive", "--reporter", "--reporters", "--help", "--version", "--ui", "--runInBand")
+	return IsPackageTest(args) && !explicitTestOutput(args)
 }
 
 func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
@@ -89,7 +93,7 @@ func (m *pnpmModule) Filter(_ context.Context, req contract.FilterRequest) (cont
 	if !m.captures(args) || exitCode != 0 {
 		return contract.FilterResult{Output: output}, nil
 	}
-	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
+	return contract.FilterResult{Output: filterTestSummary(output)}, nil
 }
 
 type npxModule struct{}
@@ -97,7 +101,7 @@ type npxModule struct{}
 func (m *npxModule) Name() string { return "npx" }
 
 func (*npxModule) captures(args []string) bool {
-	return IsNpxTest(args) && !commandargs.Has(args, "--watch", "--watchAll", "--json", "--interactive", "--reporter", "--reporters", "--help", "--version", "--ui", "--runInBand")
+	return IsNpxTest(args) && !explicitTestOutput(args)
 }
 
 func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contract.FilterResult, error) {
@@ -107,7 +111,7 @@ func (m *npxModule) Filter(_ context.Context, req contract.FilterRequest) (contr
 	if !m.captures(args) || exitCode != 0 {
 		return contract.FilterResult{Output: output}, nil
 	}
-	return contract.FilterResult{Output: Filter(output, exitCode)}, nil
+	return contract.FilterResult{Output: filterTestSummary(output)}, nil
 }
 
 func (m *npmModule) Prepare(_ context.Context, req contract.PrepareRequest) (contract.ExecutionPlan, error) {

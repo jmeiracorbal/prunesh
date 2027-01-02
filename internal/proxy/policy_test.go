@@ -83,6 +83,8 @@ func TestExplicitFormatsAndInteractiveOperationsInherit(t *testing.T) {
 		{"npx","vitest","--ui"},
 		{"pip","list","--format=json"},
 		{"pip","uninstall","requests"},
+		{"pip","install","--progress-bar=on","requests"},
+		{"python","-m","pip","install","--progress-bar=off","requests"},
 	}
 	for _,tc:=range cases {
 		t.Run(strings.Join(tc," "),func(t *testing.T){

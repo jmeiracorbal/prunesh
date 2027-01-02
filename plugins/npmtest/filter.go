@@ -1,76 +1,17 @@
 package npmtest
 
-import (
-	"strings"
+import "strings"
 
-	"github.com/prunesh/prunesh/internal/registry"
-)
+const maxSummaryScan = 30
 
-const (
-	maxFailureDetail = 60
-	maxSummaryScan   = 30
-)
-
-// Filter compacts vitest/jest/npm test output: summary on success, failures on error.
-func Filter(output string, exitCode int) string {
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-	summary := extractSummary(lines)
-
-	if exitCode == 0 {
-		filtered := filterSuccess(lines, summary)
-		if filtered == "" {
-			return output
-		}
-		return registry.NeverWorse(output, filtered)
-	}
-
-	filtered := filterFailure(lines, summary)
-	if filtered == "" {
+// filterTestSummary only handles successful executions. Failed commands retain
+// their diagnostics at the module boundary; size selection belongs to the proxy.
+func filterTestSummary(output string) string {
+	summary := extractSummary(strings.Split(strings.TrimRight(output, "\n"), "\n"))
+	if len(summary) == 0 {
 		return output
 	}
-	return registry.NeverWorse(output, filtered)
-}
-
-func filterSuccess(lines []string, summary []string) string {
-	if len(summary) > 0 {
-		return strings.Join(summary, "\n") + "\n"
-	}
-	return ""
-}
-
-func filterFailure(lines []string, summary []string) string {
-	var sb strings.Builder
-	detailLines := 0
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		if isPassLine(trimmed) {
-			continue
-		}
-		if isNoiseLine(trimmed) {
-			continue
-		}
-		if isFailureLine(trimmed) || isFailureContext(trimmed) {
-			if detailLines >= maxFailureDetail {
-				continue
-			}
-			sb.WriteString(line)
-			sb.WriteByte('\n')
-			detailLines++
-		}
-	}
-
-	for _, s := range summary {
-		if sb.Len() > 0 {
-			sb.WriteByte('\n')
-		}
-		sb.WriteString(s)
-		sb.WriteByte('\n')
-	}
-	return sb.String()
+	return strings.Join(summary, "\n") + "\n"
 }
 
 func extractSummary(lines []string) []string {
@@ -113,54 +54,6 @@ func isSummaryLine(line string) bool {
 	default:
 		return false
 	}
-}
-
-func isPassLine(line string) bool {
-	if strings.HasPrefix(line, "PASS ") || strings.HasPrefix(line, "✓") || strings.HasPrefix(line, "√") {
-		return true
-	}
-	if strings.Contains(line, " passed (") && strings.Contains(line, "Tests") {
-		return true
-	}
-	return false
-}
-
-func isFailureLine(line string) bool {
-	lower := strings.ToLower(line)
-	if strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "●") || strings.HasPrefix(line, "✕") {
-		return true
-	}
-	if strings.Contains(lower, "assertionerror") || strings.Contains(lower, "expect(") {
-		return true
-	}
-	if strings.HasPrefix(lower, "error:") || strings.HasPrefix(lower, "failed") {
-		return true
-	}
-	return false
-}
-
-func isFailureContext(line string) bool {
-	if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
-		return true
-	}
-	if strings.HasPrefix(line, "  at ") || strings.HasPrefix(line, ">") {
-		return true
-	}
-	if strings.Contains(line, ".test.") || strings.Contains(line, ".spec.") {
-		return true
-	}
-	return false
-}
-
-func isNoiseLine(line string) bool {
-	lower := strings.ToLower(line)
-	if strings.HasPrefix(lower, "> ") || strings.HasPrefix(lower, "npm warn") {
-		return true
-	}
-	if strings.HasPrefix(lower, "watching") || strings.HasPrefix(lower, "collecting") {
-		return true
-	}
-	return false
 }
 
 // IsPackageTest reports whether npm/pnpm args invoke a test script.

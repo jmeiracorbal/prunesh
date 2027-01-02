@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/outputfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -88,7 +89,7 @@ func (m *Module) Filter(_ context.Context, req contract.FilterRequest) (contract
 
 func filterDiff(output string) string {
 	if !strings.Contains(output, "diff --git") && !strings.Contains(output, "@@") {
-		return capLines(output, maxDiffLines)
+		return outputfilter.Head(output, maxDiffLines)
 	}
 
 	var sb strings.Builder
@@ -155,7 +156,7 @@ func filterDiff(output string) string {
 	}
 	result := sb.String()
 	if result == "" || len(result) >= len(output) {
-		return capLines(output, maxDiffLines)
+		return outputfilter.Head(output, maxDiffLines)
 	}
 	return result
 }
@@ -169,14 +170,6 @@ func diffFile(line string) string {
 		return fields[len(fields)-1]
 	}
 	return line
-}
-
-func capLines(output string, max int) string {
-	lines := strings.Split(output, "\n")
-	if len(lines) <= max {
-		return output
-	}
-	return strings.Join(lines[:max], "\n") + fmt.Sprintf("\n... +%d lines truncated\n", len(lines)-max)
 }
 
 func filterLog(output string) string {
@@ -209,10 +202,7 @@ func filterStatus(output string) string {
 	}
 
 	if !isPorcelainStatus(lines) {
-		if len(lines) > maxStatusLines {
-			return strings.Join(lines[:maxStatusLines], "\n") + fmt.Sprintf("\n... +%d lines\n", len(lines)-maxStatusLines)
-		}
-		return output
+		return outputfilter.Head(output, maxStatusLines)
 	}
 
 	var branch string
@@ -377,7 +367,7 @@ func filterShow(output string) string {
 	if strings.Contains(output, "diff --git") || strings.Contains(output, "@@") {
 		return filterDiff(output)
 	}
-	return capLines(output, maxDiffLines)
+	return outputfilter.Head(output, maxDiffLines)
 }
 
 func filterStashList(output string) string {

@@ -152,7 +152,7 @@ All built-in modules ship with the binary. Docker, Kubernetes, GitHub CLI and pa
 | `cat` / `head` / `tail` | same | Reuses `read.FilterContent` on single-file output |
 | `tree` | `tree` | Entry count + capped listing |
 | `cargo` | `cargo` | Strips dependency resolution and progress bars from test/build/clippy/check |
-| `docker` | `docker` | Compact ps, images, finite logs, inspect JSON and pull progress |
+| `docker` | `docker` | Compact ps, images, finite logs and pull progress; inspect keeps native JSON |
 | `kubectl` | `kubectl` | Compact get and describe alignment; bound finite logs |
 | `gh` | `gh` | Compact PR checks and lists for pull requests, issues, runs, releases and workflows |
 | `pip` | `pip`, `pip3` | Reduce install, download and wheel progress; cap human-readable package lists |

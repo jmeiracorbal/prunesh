@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/prunesh/prunesh/contract"
+	"github.com/prunesh/prunesh/internal/outputfilter"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -234,7 +235,7 @@ func countClassicResults(lines []string) int {
 
 func filterBuildVet(output string, exitCode int) string {
 	if exitCode != 0 {
-		return capLines(output, maxBuildVetLines)
+		return outputfilter.Head(output, maxBuildVetLines)
 	}
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {
@@ -244,20 +245,6 @@ func filterBuildVet(output string, exitCode int) string {
 		return output
 	}
 	return "ok\n"
-}
-
-func capLines(output string, max int) string {
-	lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-	if len(lines) <= max {
-		return output
-	}
-	var sb strings.Builder
-	for _, l := range lines[:max] {
-		sb.WriteString(l)
-		sb.WriteByte('\n')
-	}
-	sb.WriteString(fmt.Sprintf("... (%d lines truncated)\n", len(lines)-max))
-	return sb.String()
 }
 
 func splitGoArgs(args []string) (globals []string, sub string, rest []string, ok bool) {

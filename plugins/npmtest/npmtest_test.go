@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prunesh/prunesh/contract"
 	"github.com/prunesh/prunesh/internal/registry"
 )
 
@@ -21,7 +22,7 @@ Tests:       15 passed, 15 total
 Snapshots:   0 total
 Time:        2.345 s
 `
-	out := Filter(raw, 0)
+	out := testcontract.Output(t, &npmModule{}, []string{"test"}, raw, 0)
 	if !strings.Contains(out, "Test Suites: 3 passed") || !strings.Contains(out, "Tests:       15 passed") {
 		t.Fatalf("got %q", out)
 	}
@@ -33,20 +34,19 @@ Time:        2.345 s
 	}
 }
 
-func TestFilterJestFailure(t *testing.T) {
-	raw := `FAIL src/broken.test.ts
-  ● adds numbers
-    expect(received).toBe(expected)
-
-Test Suites: 1 failed, 2 passed, 3 total
-Tests:       1 failed, 14 passed, 15 total
-`
-	out := Filter(raw, 1)
-	if !strings.Contains(out, "FAIL src/broken.test.ts") || !strings.Contains(out, "expect(received)") {
-		t.Fatalf("got %q", out)
-	}
-	if !strings.Contains(out, "1 failed, 2 passed") {
-		t.Fatalf("expected summary, got %q", out)
+func TestFailedTestDiagnosticsRemainNative(t *testing.T) {
+	raw := "FAIL src/broken.test.ts\n  diagnostic with custom formatting\nTests: 1 failed, 14 passed, 15 total\n"
+	for _, tc := range []struct {
+		module contract.Module
+		args []string
+	}{
+		{&npmModule{}, []string{"test"}},
+		{&pnpmModule{}, []string{"test"}},
+		{&npxModule{}, []string{"jest"}},
+	} {
+		if got:=testcontract.Output(t,tc.module,tc.args,raw,1);got!=raw {
+			t.Errorf("%s changed failure output: %q",tc.module.Name(),got)
+		}
 	}
 }
 
